@@ -1,0 +1,124 @@
+{
+  "map_name": "mp_budavar",
+  "patch_target": "Call of Duty 2 v1.3",
+  "theme": "Normandy / European Fortress & Village (US vs. German)",
+  "dimensions_units": {
+    "playable_x": 2048,
+    "playable_y": 2688,
+    "playable_z_min": -128,
+    "playable_z_max": 384,
+    "meters_approx": "52m x 68m (ideal 4v4 / 5v5 / 8-10 players)"
+  },
+  "materials": {
+    "sky_and_tools": [
+      "sky_rhinecrossing",
+      "caulk",
+      "clip",
+      "clip_player",
+      "clip_missile",
+      "ladder",
+      "nodraw"
+    ],
+    "halaszbastya_limestone": [
+      "mtl_caen_wall_churchstone_01",
+      "mtl_caen_wall_churchstone_02",
+      "mtl_caen_column_stone_01",
+      "mtl_caen_column_stone_02",
+      "mtl_caen_stair_rise_ext_01",
+      "mtl_caen_stair_run_ext_01",
+      "mtl_caen_floor_ext_01",
+      "mtl_caen_roof_slatebluegray_01",
+      "mtl_caen_trim_ext_church_01"
+    ],
+    "matyas_templom_gothic": [
+      "mtl_caen_wall_ext_church_01",
+      "mtl_caen_wall_ext_church_02",
+      "mtl_caen_window_ext_stainglass_01",
+      "mtl_caen_window_ext_stainglass_02",
+      "mtl_caen_roof_clay_red_01",
+      "mtl_caen_stair_rise_church_01",
+      "mtl_caen_stair_run_church_01",
+      "mtl_caen_floor_hexagontiles_01"
+    ],
+    "tarnok_utca_baroque": [
+      "mtl_caen_road_cobblestone_01",
+      "toujane_cobblestone1",
+      "mtl_caen_sidewalk_01",
+      "mtl_caen_sidewalk_trim_01",
+      "mtl_caen_wall_ext_plaster_01",
+      "mtl_caen_wall_ext_plaster_02",
+      "dawnville2_plaster_wall03",
+      "mtl_caen_window_shutter_01",
+      "mtl_caen_floor_wood_01",
+      "mtl_caen_ceiling_wood_01",
+      "v_wood_step_rise01",
+      "v_wood_step_top01"
+    ],
+    "kazamata_underground": [
+      "mtl_caen_wall_brickred_01",
+      "egypt_brick_red_arch1",
+      "egypt_brick_red_arch2",
+      "dawnville2_wartorn_brick03",
+      "mtl_caen_floor_int_stone_01",
+      "v_colum_stonewall02"
+    ],
+    "budai_var_palota_kortina": [
+      "mtl_caen_wall_512tile_stone_01",
+      "mtl_caen_wall_256tile_stone_01",
+      "v_stonewall01",
+      "v_stonetrim01",
+      "v_stonetrim04",
+      "mtl_caen_trim_int_pillar_01",
+      "mtl_caen_trim_int_pillar_head_01",
+      "v_ironfence01",
+      "duhoc_stone_wall",
+      "dawnville2_stone_wall01"
+    ],
+    "custom_iwi_candidates": [
+      "loadscreen_mp_budavar",
+      "budavar_zsolnay_diamond_tile",
+      "budavar_sign_szentharomsag",
+      "budavar_sign_tarnok_utca",
+      "budavar_sign_hunyadi_udvar"
+    ]
+  },
+  "xmodels": [
+    "prop_churchdome_intact",
+    "prop_churchdome_destroyed",
+    "caen_fence_1",
+    "caen_fence_2",
+    "caen_fence_gate_1",
+    "caen_fence_post_1",
+    "prop_streetlamp_on",
+    "light_lampornate_on",
+    "prop_lamp01_on",
+    "prop_door_wood_arched",
+    "prop_door_wood_arched_damaged",
+    "caen_window_white_clean_1",
+    "caen_window_brown_broken_1",
+    "prop_bench_d",
+    "static_vehicle_german_kubelwagen",
+    "vehicle_american_jeep_crash_static",
+    "german_artillery_flak88_static",
+    "military_sandbag_curvedsection",
+    "military_sandbag_longsection",
+    "military_sandbag_shortsection",
+    "crate01",
+    "crate02",
+    "prop_barrel_benzin",
+    "prop_barrel_black",
+    "caen_barbedwire_1",
+    "prop_rubble_rock_01",
+    "prop_rubble_rock_02",
+    "prop_flag_american",
+    "prop_flag_german",
+    "prop_flag_base"
+  ],
+  "fx": [
+    "fx/explosions/flak88_explosion.efx",
+    "fx/dust/dust_wind_eldaba.efx",
+    "fx/misc/fogbank_small_duhoc.efx",
+    "fx/fire/tank_fire_engine.efx",
+    "fx/smoke/battlefield_smokebank_S.efx"
+  ]
+}

@@ -1,0 +1,644 @@
+#!/usr/bin/python3
+"""
+Full-Spectrum Call of Duty 2 (Patch 1.3) QA, Zero-Z-Fight, Texture/IWi v5,
+5-Gametype Playability, Engine Runtime-Blocker & UX/UI Audit Suite
+for mp_budavar (zzz_mp_budavar.iwd + mp_budavar.map + budavar_3d_preview.html).
+"""
+
+import os
+import re
+import sys
+import json
+import math
+import struct
+import zipfile
+import subprocess
+from collections import defaultdict
+
+PROJECT_DIR  = "/home/antigravity/cod2_budavar"
+STAGING_DIR  = os.path.join(PROJECT_DIR, "iwd_staging")
+MAP_PATH     = os.path.join(PROJECT_DIR, "map_source", "mp_budavar.map")
+BSP_PATH     = os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar.d3dbsp")
+IWD_PATH     = os.path.join(PROJECT_DIR, "zzz_mp_budavar.iwd")
+REF_LISTS    = os.path.join(PROJECT_DIR, "reference_data", "cod2_lists")
+PREVIEW_HTML = "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/budavar_3d_preview.html"
+
+sys.path.insert(0, os.path.join(PROJECT_DIR, "tools"))
+from budavar_world_builder import build_mp_budavar
+from d3dbsp_compiler import infer_material_flags
+
+
+def load_json_name_set(path: str, key_hint: str = "") -> set[str]:
+    raw = json.load(open(path, "r", encoding="utf-8"))
+    if isinstance(raw, dict):
+        for v in raw.values():
+            if isinstance(v, list):
+                raw = v
+                break
+    out = set()
+    for item in raw:
+        if isinstance(item, str):
+            out.add(item)
+        elif isinstance(item, dict):
+            for k in ("name", "file", "path", key_hint):
+                if k and k in item:
+                    out.add(item[k])
+                    break
+    return out
+
+
+def audit_zero_z_fighting(m, upgraded_sectors=(0, 1, 2, 3, 4, 5, 6)):
+    """Checks ALL rendered faces on identical planes + normals for overlapping 2D projections."""
+    upgraded_set = set(upgraded_sectors)
+    upgraded_errors = []
+    legacy_errors = []
+    sector_z_counts = defaultdict(int)
+    plane_buckets = defaultdict(list)
+
+    for idx, f in enumerate(m.faces):
+        nx, ny, nz = f.normal
+        v0 = f.verts[0]
+        dist = nx * v0[0] + ny * v0[1] + nz * v0[2]
+        key = (int(round(nx * 1000)), int(round(ny * 1000)), int(round(nz * 1000)), int(round(dist * 20)))
+        anx, any_, anz = abs(nx), abs(ny), abs(nz)
+        if anx >= any_ and anx >= anz:
+            us = [v[1] for v in f.verts]
+            vs = [v[2] for v in f.verts]
+        elif any_ >= anx and any_ >= anz:
+            us = [v[0] for v in f.verts]
+            vs = [v[2] for v in f.verts]
+        else:
+            us = [v[0] for v in f.verts]
+            vs = [v[1] for v in f.verts]
+        umin, umax = min(us), max(us)
+        vmin, vmax = min(vs), max(vs)
+        if (umax - umin) < 1e-3 or (vmax - vmin) < 1e-3:
+            continue
+        plane_buckets[key].append((idx, f.sector_id, f.material, umin, umax, vmin, vmax, f.verts[0]))
+
+    eps = 0.05
+    for key, flist in plane_buckets.items():
+        n = len(flist)
+        if n < 2:
+            continue
+        for i in range(n):
+            idx1, sec1, mat1, u0_a, u1_a, v0_a, v1_a, p_a = flist[i]
+            for j in range(i + 1, n):
+                idx2, sec2, mat2, u0_b, u1_b, v0_b, v1_b, p_b = flist[j]
+                ou = min(u1_a, u1_b) - max(u0_a, u0_b)
+                ov = min(v1_a, v1_b) - max(v0_a, v0_b)
+                if ou > eps and ov > eps:
+                    f1_v = m.faces[idx1].verts
+                    f2_v = m.faces[idx2].verts
+                    if len(f1_v) == 3 and len(f2_v) == 3:
+                        continue
+                    msg = (
+                        f"Z-FIGHT [S{sec1}/S{sec2}] plane {key}: face#{idx1}({mat1} [{u0_a:.1f}..{u1_a:.1f}, {v0_a:.1f}..{v1_a:.1f}]) "
+                        f"vs face#{idx2}({mat2} [{u0_b:.1f}..{u1_b:.1f}, {v0_b:.1f}..{v1_b:.1f}]) near {p_a}"
+                    )
+                    if sec1 == sec2:
+                        sector_z_counts[sec1] += 1
+                    else:
+                        sector_z_counts[sec1] += 1
+                        sector_z_counts[sec2] += 1
+                    if sec1 in upgraded_set or sec2 in upgraded_set:
+                        upgraded_errors.append(msg)
+                    else:
+                        legacy_errors.append(msg)
+    return upgraded_errors, legacy_errors, dict(sector_z_counts)
+
+
+def audit_textures_and_materials(m) -> tuple[list[str], dict]:
+    """Deep audit of stock materials, custom binary materials, IWi v5 DXT5 mip chains, and BSP vertex UVs/normals/triangles."""
+    errors = []
+    stock_mats = load_json_name_set(os.path.join(REF_LISTS, "materials.json"))
+    tool_mats = {"caulk", "nodraw", "clip", "clip_player", "clip_missile", "trigger", "ladder"}
+
+    custom_mat_dir = os.path.join(STAGING_DIR, "materials")
+    custom_iwi_dir = os.path.join(STAGING_DIR, "images")
+    custom_mats = set(os.listdir(custom_mat_dir)) if os.path.isdir(custom_mat_dir) else set()
+    custom_iwis = set(os.listdir(custom_iwi_dir)) if os.path.isdir(custom_iwi_dir) else set()
+
+    used_mats = set()
+    for b in m.world_brushes:
+        used_mats.update(b.materials.values())
+        for _, _, bm in b.bevel_planes:
+            used_mats.add(bm)
+    for f in m.faces:
+        used_mats.add(f.material)
+
+    for mat in sorted(used_mats):
+        if mat in tool_mats or mat in stock_mats:
+            continue
+        if mat not in custom_mats:
+            errors.append(f"MISSING MATERIAL: '{mat}' is neither in stock CoD2 1.3 nor in iwd_staging/materials/!")
+
+    # Verify every custom binary material + exact embedded name + matching .iwi
+    for cmat in sorted(custom_mats):
+        mp = os.path.join(custom_mat_dir, cmat)
+        blob = open(mp, "rb").read()
+        if len(blob) < 88:
+            errors.append(f"CORRUPT CUSTOM MATERIAL '{cmat}': too short ({len(blob)} bytes)")
+            continue
+        mat_name_ofs = struct.unpack_from("<I", blob, 0)[0]
+        if mat_name_ofs >= len(blob):
+            errors.append(f"CORRUPT CUSTOM MATERIAL '{cmat}': bad name offset {mat_name_ofs}")
+            continue
+        end_nul = blob.find(b"\x00", mat_name_ofs)
+        embedded_name = blob[mat_name_ofs:end_nul].decode("ascii", errors="replace")
+        if embedded_name != cmat:
+            errors.append(f"MATERIAL NAME MISMATCH: file '{cmat}' embeds '{embedded_name}'")
+        if f"{cmat}.iwi" not in custom_iwis:
+            errors.append(f"MISSING IWI FOR CUSTOM MATERIAL '{cmat}': expected images/{cmat}.iwi")
+
+    # Verify EVERY .iwi v5 binary in iwd_staging/images/ (full DXT5 mip-chain byte exactness!)
+    iwi_summary = []
+    for iwi_fn in sorted(custom_iwis):
+        ip = os.path.join(custom_iwi_dir, iwi_fn)
+        ib = open(ip, "rb").read()
+        if len(ib) < 28:
+            errors.append(f"IWI TOO SHORT: {iwi_fn}")
+            continue
+        magic, ver, fmt, flags, w, h, depth, m0, m1, m2, m3 = struct.unpack_from("<3sBBBHHHIIII", ib, 0)
+        if magic != b"IWi" or ver != 5 or fmt != 13:
+            errors.append(f"BAD IWI HEADER in {iwi_fn}: magic={magic} ver={ver} fmt={fmt} (expected IWi v5 DXT5=13)")
+        if (w & (w - 1)) != 0 or (h & (h - 1)) != 0 or w < 4 or h < 4 or w > 2048 or h > 2048:
+            errors.append(f"BAD IWI DIMENSIONS in {iwi_fn}: {w}x{h}")
+        if m0 != len(ib):
+            errors.append(f"BAD IWI MIP[0] SIZE in {iwi_fn}: mip0={m0} != filesize={len(ib)}")
+        # Calculate exact expected full DXT5 mip chain size
+        if flags & 2:
+            exp_total = 28 + max(1, w // 4) * max(1, h // 4) * 16
+        else:
+            cw, ch = w, h
+            exp_total = 28
+            while True:
+                exp_total += max(1, (cw + 3) // 4) * max(1, (ch + 3) // 4) * 16
+                if cw == 1 and ch == 1:
+                    break
+                cw = max(1, cw // 2)
+                ch = max(1, ch // 2)
+        if len(ib) != exp_total:
+            errors.append(f"IWI MIP CHAIN SIZE MISMATCH in {iwi_fn}: actual={len(ib)} vs expected={exp_total}")
+        iwi_summary.append(f"{iwi_fn}({w}x{h})")
+
+    # Verify BSP DiskGfxVertex UVs, lightmap coords, normals & non-degenerate triangles
+    bsp = open(BSP_PATH, "rb").read()
+    v_len, v_ofs = struct.unpack_from("<II", bsp, 8 + 8 * 8)  # LUMP_DRAWVERTS = 8
+    i_len, i_ofs = struct.unpack_from("<II", bsp, 8 + 9 * 8)  # LUMP_DRAWINDICES = 9
+    s_len, s_ofs = struct.unpack_from("<II", bsp, 8 + 7 * 8)  # LUMP_TRIANGLES = 7
+    n_verts = v_len // 68
+    n_soups = s_len // 16
+
+    bad_uv = 0
+    bad_lmap = 0
+    bad_nrm = 0
+    verts_xyz = []
+    for vi in range(n_verts):
+        vals = struct.unpack_from("<3f3f4B2f2f3f3f", bsp, v_ofs + vi * 68)
+        verts_xyz.append((vals[0], vals[1], vals[2]))
+        nx, ny, nz = vals[3], vals[4], vals[5]
+        u, v, lu, lv = vals[10], vals[11], vals[12], vals[13]
+        if not (math.isfinite(u) and math.isfinite(v) and abs(u) < 512.0 and abs(v) < 512.0):
+            bad_uv += 1
+        if not (math.isfinite(lu) and math.isfinite(lv) and 0.0 <= lu <= 1.0 and 0.0 <= lv <= 1.0):
+            bad_lmap += 1
+        nlen = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if abs(nlen - 1.0) > 0.02:
+            bad_nrm += 1
+
+    degen_tris = 0
+    for si in range(n_soups):
+        mid, lid, fv, vc, ic, fi = struct.unpack_from("<HHIHHI", bsp, s_ofs + si * 16)
+        for ti in range(0, ic, 3):
+            i0, i1, i2 = struct.unpack_from("<3H", bsp, i_ofs + (fi + ti) * 2)
+            p0 = verts_xyz[fv + i0]
+            p1 = verts_xyz[fv + i1]
+            p2 = verts_xyz[fv + i2]
+            e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+            e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
+            cx = e1[1] * e2[2] - e1[2] * e2[1]
+            cy = e1[2] * e2[0] - e1[0] * e2[2]
+            cz = e1[0] * e2[1] - e1[1] * e2[0]
+            if (cx * cx + cy * cy + cz * cz) < 1e-4:
+                degen_tris += 1
+
+    if bad_uv:
+        errors.append(f"VERTEX UV DEFECTS: {bad_uv} vertices have extreme/NaN texCoords")
+    if bad_lmap:
+        errors.append(f"LIGHTMAP UV DEFECTS: {bad_lmap} vertices outside [0,1]")
+    if bad_nrm:
+        errors.append(f"NORMAL VECTOR DEFECTS: {bad_nrm} vertices non-unit length")
+    if degen_tris:
+        errors.append(f"DEGENERATE TRIANGLES: {degen_tris} zero-area triangles in LUMP_DRAWINDICES")
+
+    return errors, {
+        "used_materials": len(used_mats),
+        "custom_materials": len(custom_mats),
+        "custom_iwis": len(custom_iwis),
+        "verified_vertices": n_verts,
+        "degen_tris": degen_tris,
+    }
+
+
+def _build_solid_tester(m):
+    solid_brushes = []
+    for b in m.world_brushes:
+        if b.non_colliding:
+            continue
+        cflags = infer_material_flags(b.materials["pz"])[1]
+        if cflags & (0x00000001 | 0x00010000):
+            solid_brushes.append(b)
+
+    def brush_hits_box(b, bx0, by0, bz0, bx1, by1, bz1) -> bool:
+        if bx1 <= b.mins[0] or bx0 >= b.maxs[0]:
+            return False
+        if by1 <= b.mins[1] or by0 >= b.maxs[1]:
+            return False
+        if bz1 <= b.mins[2] or bz0 >= b.maxs[2]:
+            return False
+        for (pnx, pny, pnz), pdist, _ in b.bevel_planes:
+            cx = bx0 if pnx >= 0 else bx1
+            cy = by0 if pny >= 0 else by1
+            cz = bz0 if pnz >= 0 else bz1
+            if pnx * cx + pny * cy + pnz * cz >= pdist - 0.05:
+                return False
+        return True
+
+    def hits(bx0, by0, bz0, bx1, by1, bz1):
+        return [b for b in solid_brushes if brush_hits_box(b, bx0, by0, bz0, bx1, by1, bz1)]
+
+    return hits
+
+
+def audit_playability_and_spawns(m) -> tuple[list[str], dict]:
+    """Audits all 76 spawns, HQ radios, SD Bombzones A/B, CTF flags, intermission camera & doorway clearance."""
+    errors = []
+    hits = _build_solid_tester(m)
+
+    spawn_classes = {
+        "mp_dm_spawn": 0,
+        "mp_tdm_spawn": 0,
+        "mp_sd_spawn_attacker": 0,
+        "mp_sd_spawn_defender": 0,
+        "mp_ctf_spawn_allied": 0,
+        "mp_ctf_spawn_axis": 0,
+    }
+    spawns_by_class = defaultdict(list)
+
+    for ent in m.entities:
+        cn = ent.get("classname", "")
+        if cn in spawn_classes:
+            spawn_classes[cn] += 1
+            ox, oy, oz = map(float, ent["origin"].split())
+            spawns_by_class[cn].append((ox, oy, oz))
+            hit_any = hits(ox - 15.5, oy - 15.5, oz + 1.0, ox + 15.5, oy + 15.5, oz + 70.0)
+            if hit_any:
+                errors.append(f"STUCK SPAWN: {cn} at {(ox, oy, oz)} hits brush {hit_any[0].mins}..{hit_any[0].maxs}")
+            floor_any = hits(ox - 12.0, oy - 12.0, oz - 10.0, ox + 12.0, oy + 12.0, oz + 0.5)
+            if not floor_any:
+                errors.append(f"FLOATING SPAWN: {cn} at {(ox, oy, oz)} has no floor within 10u below!")
+
+    # Same-class telefrag overlap (< 34u)
+    for cn, pts in spawns_by_class.items():
+        for i in range(len(pts)):
+            for j in range(i + 1, len(pts)):
+                d = math.dist(pts[i], pts[j])
+                if d < 34.0:
+                    errors.append(f"TELEFRAG SPAWN OVERLAP in {cn}: {pts[i]} vs {pts[j]} (dist={d:.1f}u < 34u)")
+
+    # Intermission camera clearance
+    intermissions = [e for e in m.entities if e.get("classname") == "mp_global_intermission"]
+    if len(intermissions) < 1:
+        errors.append("MISSING mp_global_intermission entity!")
+    else:
+        ix, iy, iz = map(float, intermissions[0]["origin"].split())
+        if hits(ix - 8.0, iy - 8.0, iz - 8.0, ix + 8.0, iy + 8.0, iz + 8.0):
+            errors.append(f"OBSTRUCTED INTERMISSION CAMERA at {(ix, iy, iz)}!")
+
+    # HQ Radios clearance (parsed directly from maps/mp/mp_budavar.gsc level.radio[i] — stock CoD2 1.3 pattern!)
+    main_gsc_path = os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar.gsc")
+    gsc_txt = open(main_gsc_path, "r", encoding="utf-8").read()
+    radio_coords = [
+        (float(a), float(b), float(c))
+        for a, b, c in re.findall(r'level\.radio\[\d+\]\s*=\s*spawn\(\s*"script_model"\s*,\s*\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)\s*\)', gsc_txt)
+    ]
+    if len(radio_coords) < 5:
+        errors.append(f"HQ RADIOS < 5 in mp_budavar.gsc: found {len(radio_coords)}")
+    for idx_r, (rx, ry, rz) in enumerate(radio_coords):
+        rhit = hits(rx - 14.0, ry - 14.0, rz + 2.0, rx + 14.0, ry + 14.0, rz + 40.0)
+        if rhit:
+            errors.append(f"OBSTRUCTED HQ RADIO #{idx_r} at {(rx, ry, rz)} swallowed by brush {rhit[0].mins}..{rhit[0].maxs}")
+        rfloor = hits(rx - 10.0, ry - 10.0, rz - 6.0, rx + 10.0, ry + 10.0, rz + 1.0)
+        if not rfloor:
+            errors.append(f"FLOATING HQ RADIO #{idx_r} at {(rx, ry, rz)}!")
+
+    # Check CTF flag capsules (allied_flag & axis_flag) are unobstructed & walkable
+    sub_names = []
+    for kv, sbs in m.submodels:
+        tn = kv.get("targetname", "")
+        sub_names.append(tn)
+        if tn in ("allied_flag", "axis_flag"):
+            fx, fy, fz = map(float, kv["origin"].split())
+            fhit = hits(fx - 15.0, fy - 15.0, fz + 2.0, fx + 15.0, fy + 15.0, fz + 70.0)
+            if fhit:
+                errors.append(f"OBSTRUCTED CTF FLAG '{tn}' at {(fx, fy, fz)} hits {fhit[0].mins}..{fhit[0].maxs}")
+
+    if sub_names.count("bombzone") < 2 or "bombtrigger" not in sub_names:
+        errors.append(f"INCOMPLETE SD TRIGGERS: {sub_names}")
+    if "allied_flag" not in sub_names or "axis_flag" not in sub_names:
+        errors.append(f"INCOMPLETE CTF FLAGS: {sub_names}")
+
+    # Check key playable building doorway corridors (player capsule 32x32x72 must pass cleanly!)
+    key_doorways = [
+        ("Bastion Main Tower West Portal", (592.0, 1176.0, 66.0)),
+        ("Bastion Main Tower South Portal", (684.0, 1072.0, 66.0)),
+        ("Bastion Tower -> Upper Cloister Exit", (872.0, 1056.0, 210.0)),
+        ("Matthias Church Mária-kapu Portal", (-340.0, 848.0, 66.0)),
+        ("Matthias Church South Vestry Portal", (-440.0, 580.0, 66.0)),
+        ("Burgher House West Kapualj Portal", (-176.0, -48.0, 4.0)),
+        ("Burgher House East Arcade Portal", (224.0, -48.0, 4.0)),
+        ("Habsburg Gate Central Lane", (32.0, -462.0, 2.0)),
+        ("Palace St. Stephen Hall North Portal", (-656.0, -688.0, 2.0)),
+        ("Palace St. Stephen Hall East Portal N", (-276.0, -872.0, 2.0)),
+        ("Palace St. Stephen Hall East Portal S", (-276.0, -1112.0, 2.0)),
+        ("Palace Stöckl Stair -> Loggia Entry", (-268.0, -828.0, 142.0)),
+        ("Kazamata Mid Cellar Tunnel Entry", (-432.0, -64.0, -126.0)),
+    ]
+    for dname, (dx, dy, dz) in key_doorways:
+        dhit = hits(dx - 15.5, dy - 15.5, dz, dx + 15.5, dy + 15.5, dz + 70.0)
+        if dhit:
+            errors.append(f"BLOCKED DOORWAY '{dname}' at {(dx, dy, dz)} hits brush {dhit[0].mins}..{dhit[0].maxs}")
+
+    return errors, {
+        "total_spawns": sum(spawn_classes.values()),
+        "spawn_breakdown": spawn_classes,
+        "hq_radios": len(radio_coords),
+        "verified_doorways": len(key_doorways),
+        "submodels": sub_names,
+    }
+
+
+def audit_runtime_blockers_and_ux(m) -> tuple[list[str], dict]:
+    """Checks CoD2 C++ engine oracle, hard limits, XModels, EFX, GSC/arena/sun/csv, .map & WebGL UX/UI."""
+    errors = []
+    hits = _build_solid_tester(m)
+
+    # 1. Run compiled C++ CoD2 1.3 Engine Oracle
+    oracle_bin = os.path.join(PROJECT_DIR, "tools", "verify_cod2_engine")
+    res = subprocess.run([oracle_bin, BSP_PATH], capture_output=True, text=True)
+    if res.returncode != 0:
+        errors.append(f"COD2 ENGINE ORACLE FAILED:\n{res.stderr}\n{res.stdout}")
+
+    # 2. Check CoD2 IBSP v4 Hard Engine Limits
+    bsp = open(BSP_PATH, "rb").read()
+    mat_cnt   = struct.unpack_from("<I", bsp, 8 + 0 * 8)[0] // 72
+    lmap_pgs  = struct.unpack_from("<I", bsp, 8 + 1 * 8)[0] // (4 * 1024 * 1024)
+    plane_cnt = struct.unpack_from("<I", bsp, 8 + 4 * 8)[0] // 16
+    brush_cnt = struct.unpack_from("<I", bsp, 8 + 6 * 8)[0] // 4
+    vert_cnt  = struct.unpack_from("<I", bsp, 8 + 8 * 8)[0] // 68
+    idx_cnt   = struct.unpack_from("<I", bsp, 8 + 9 * 8)[0] // 2
+    if mat_cnt >= 1224:
+        errors.append(f"EXCEEDED MAX_MAP_MATERIALS: {mat_cnt} >= 1224")
+    if lmap_pgs < 1 or lmap_pgs > 31:
+        errors.append(f"INVALID LIGHTMAP PAGES: {lmap_pgs} (must be 1..31)")
+    if plane_cnt >= 65536:
+        errors.append(f"EXCEEDED MAX_MAP_PLANES: {plane_cnt}")
+    if brush_cnt >= 16384:
+        errors.append(f"EXCEEDED MAX_MAP_BRUSHES: {brush_cnt}")
+    if vert_cnt >= 524288:
+        errors.append(f"EXCEEDED MAX_MAP_DRAW_VERTS: {vert_cnt}")
+
+    # 3. Verify all misc_model / script_model XModels against stock xmodel_list.json
+    xmodels = load_json_name_set(os.path.join(REF_LISTS, "xmodel_list.json"))
+    static_models = 0
+    for ent in m.entities:
+        cn = ent.get("classname", "")
+        if cn == "misc_model":
+            static_models += 1
+        mdl = ent.get("model", "")
+        if cn == "script_model" and mdl.startswith("xmodel/"):
+            errors.append(f"COD2 RUNTIME BLOCKER: script_model in LUMP_ENTITIES uses legacy 'xmodel/' prefix ('{mdl}')!")
+        if mdl and not mdl.startswith("*"):
+            clean_m = mdl[7:] if mdl.startswith("xmodel/") else mdl
+            if clean_m not in xmodels:
+                errors.append(f"MISSING XMODEL '{clean_m}' in entity {cn} at {ent.get('origin')}")
+    if static_models > 65535:
+        errors.append(f"EXCEEDED MAX_STATIC_MODELS: {static_models}")
+
+    # 4. Verify EFX files & 4-arg orientation vectors in mp_budavar_fx.gsc
+    fx_set = load_json_name_set(os.path.join(REF_LISTS, "fx_files.json"))
+    fx_gsc_path = os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar_fx.gsc")
+    fx_txt = open(fx_gsc_path, "r", encoding="utf-8").read()
+    for m_fx in re.findall(r'loadfx\(\s*"([^"]+)"\s*\)', fx_txt):
+        if m_fx not in fx_set and m_fx.removeprefix("fx/") not in fx_set:
+            errors.append(f"MISSING FX FILE '{m_fx}' in mp_budavar_fx.gsc!")
+    for loop_call in re.findall(r'loopfx\(([^;]+)\);', fx_txt):
+        if loop_call.count("(") < 2:
+            errors.append(f"LOOPFX MISSING 4TH ORIENTATION POINT fxPos2: loopfx({loop_call})")
+
+    # 5. Verify LUMP_ENTITIES rules (null-terminated, pure ASCII, balanced braces, classname first, MAX_GENTITIES < 900)
+    e_len, e_ofs = struct.unpack_from("<II", bsp, 8 + 37 * 8)
+    ent_bytes = bsp[e_ofs:e_ofs + e_len]
+    if not ent_bytes.endswith(b"\x00"):
+        errors.append("LUMP_ENTITIES is NOT null-terminated (\\x00)!")
+    try:
+        ent_str = ent_bytes[:-1].decode("ascii")
+    except UnicodeDecodeError as exc:
+        errors.append(f"NON-ASCII BYTE IN LUMP_ENTITIES: {exc}")
+        ent_str = ""
+    if ent_str.count("{") != ent_str.count("}"):
+        errors.append("UNBALANCED BRACES in LUMP_ENTITIES!")
+    for idx_blk, blk in enumerate(re.findall(r"\{([^}]*)\}", ent_str)):
+        first_kv = re.search(r'"([^"]+)"\s+"([^"]*)"', blk)
+        if not first_kv or first_kv.group(1) != "classname":
+            errors.append(f"LUMP_ENTITIES block #{idx_blk} does NOT start with 'classname' (required by R_LoadEntities spawnVars[0])!")
+
+    server_gentities = sum(1 for e in m.entities if e.get("classname") != "misc_model") + len(m.submodels) + 1
+    if server_gentities >= 900:
+        errors.append(f"SERVER GENTITY RISK: {server_gentities} >= 900 (CoD2 MAX_GENTITIES=1024)")
+
+    # 6. Verify IWD archive integrity, paths, .arena, .csv, .gsc, .sun & loadscreen
+    required_iwd = {
+        "maps/mp/mp_budavar.d3dbsp",
+        "maps/mp/mp_budavar.gsc",
+        "maps/mp/mp_budavar_fx.gsc",
+        "maps/mp/mp_budavar.csv",
+        "mp/mp_budavar.arena",
+        "sun/mp_budavar.sun",
+        "materials/loadscreen_mp_budavar",
+        "images/loadscreen_mp_budavar.iwi",
+    }
+    with zipfile.ZipFile(IWD_PATH, "r") as zf:
+        bad_zip = zf.testzip()
+        if bad_zip is not None:
+            errors.append(f"CORRUPT ZIP ENTRY in zzz_mp_budavar.iwd: {bad_zip}")
+        names = set(zf.namelist())
+        missing_req = required_iwd - names
+        if missing_req:
+            errors.append(f"MISSING REQUIRED FILES IN IWD: {sorted(missing_req)}")
+        for n in names:
+            if "\\" in n or n.startswith("/") or n.startswith("./"):
+                errors.append(f"INVALID IWD PATH FORMAT: '{n}'")
+
+    # Check .arena pure ASCII & 5 gametypes (CoD2 Server Browser UI)
+    arena_txt = open(os.path.join(STAGING_DIR, "mp", "mp_budavar.arena"), "rb").read()
+    try:
+        arena_dec = arena_txt.decode("ascii")
+        for gt in ("dm", "tdm", "sd", "ctf", "hq"):
+            if gt not in arena_dec:
+                errors.append(f"GAMETYPE '{gt}' missing from mp_budavar.arena!")
+    except UnicodeDecodeError:
+        errors.append("NON-ASCII characters in mp_budavar.arena (will cause CoD2 UI font mojibake)!")
+
+    # Check .sun keys & verify shaders exist in CoD2 stock materials.json
+    stock_mats = load_json_name_set(os.path.join(REF_LISTS, "materials.json"))
+    sun_txt = open(os.path.join(STAGING_DIR, "sun", "mp_budavar.sun"), "r", encoding="utf-8").read()
+    for req_k in ("r_sunsprite_shader", "r_sunflare_shader", "r_sun_fx_position"):
+        if req_k not in sun_txt:
+            errors.append(f"MISSING SUN KEY '{req_k}' in sun/mp_budavar.sun!")
+    for sh_k in ("r_sunsprite_shader", "r_sunflare_shader"):
+        m_sh = re.search(rf'{sh_k}\s+"([^"]+)"', sun_txt)
+        if m_sh and m_sh.group(1) not in stock_mats:
+            errors.append(f"UNKNOWN SUN SHADER '{m_sh.group(1)}' in sun/mp_budavar.sun!")
+    csv_txt = open(os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar.csv"), "r", encoding="utf-8").read()
+    if "levelBriefing,loadscreen_mp_budavar" not in csv_txt:
+        errors.append("BAD LOADSCREEN CSV: expected 'levelBriefing,loadscreen_mp_budavar'")
+
+    # Check GSC balanced braces/parentheses/quotes
+    for gsc_fn in ("mp_budavar.gsc", "mp_budavar_fx.gsc"):
+        gt = open(os.path.join(STAGING_DIR, "maps", "mp", gsc_fn), "r", encoding="utf-8").read()
+        if gt.count("{") != gt.count("}") or gt.count("(") != gt.count(")") or gt.count('"') % 2 != 0:
+            errors.append(f"SYNTAX IMBALANCE in {gsc_fn}!")
+
+    # 7. Check Radiant .map iwmap 4 integrity (header, braces, NaN/Inf, detail vs structural flag counts)
+    map_txt = open(MAP_PATH, "r", encoding="utf-8").read()
+    if not map_txt.startswith("iwmap 4\n"):
+        errors.append("BAD .MAP HEADER: does not start with 'iwmap 4'")
+    if map_txt.count("{") != map_txt.count("}"):
+        errors.append("UNBALANCED BRACES in mp_budavar.map!")
+    if "nan" in map_txt.lower() or "inf " in map_txt.lower():
+        errors.append("NaN/Inf coordinate detected in mp_budavar.map!")
+    detail_face_lines = map_txt.count(" 134217728 lightmap_gray ")
+    struct_face_lines = map_txt.count(" 0 lightmap_gray ")
+    caulk_face_lines  = map_txt.count(" caulk ")
+
+    # 8. Deep UX/UI Audit of 3D WebGL Preview Artifact (CSP, JS syntax, Preset cameras clear of geometry, responsive classes)
+    web_info = {}
+    if os.path.isfile(PREVIEW_HTML):
+        html = open(PREVIEW_HTML, "r", encoding="utf-8").read()
+        ext_urls = re.findall(r'(?:src|href)\s*=\s*["\'](https?://[^"\']+)["\']', html)
+        disallowed = [u for u in ext_urls if u != "https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"]
+        if disallowed:
+            errors.append(f"WEBGL UI CSP VIOLATION: disallowed external URLs {disallowed}")
+        scripts = re.findall(r"<script(?![^>]*src=)[^>]*>([\s\S]*?)</script>", html)
+        if scripts:
+            tmp_js = "/tmp/budavar_ui_check.js"
+            with open(tmp_js, "w", encoding="utf-8") as jf:
+                jf.write("\n".join(scripts))
+            nres = subprocess.run(["node", "--check", tmp_js], capture_output=True, text=True)
+            if nres.returncode != 0:
+                errors.append(f"WEBGL UI JS SYNTAX ERROR: {nres.stderr}")
+        # Check every camera preset origin in PRESETS is NOT stuck inside a solid brush!
+        preset_hits = 0
+        for pm in re.finditer(r'name:\s*"([^"]+)"[\s\S]{0,240}?pos:\s*\[([^\]]+)\]', html):
+            pname = pm.group(1)
+            px, py, pz = [float(x.strip()) for x in pm.group(2).split(",")]
+            ph = hits(px - 6.0, py - 6.0, pz - 6.0, px + 6.0, py + 6.0, pz + 6.0)
+            if ph:
+                preset_hits += 1
+                errors.append(f"WEBGL UX CAMERA PRESET '{pname}' at {(px, py, pz)} is inside solid brush {ph[0].mins}..{ph[0].maxs}!")
+        web_info = {
+            "preview_kb": len(html) // 1024,
+            "csp_clean": len(disallowed) == 0,
+            "preset_cameras_clear": preset_hits == 0,
+        }
+
+    return errors, {
+        "oracle_output": res.stdout.strip(),
+        "limits": {
+            "materials": f"{mat_cnt}/1224",
+            "lightmap_pages": f"{lmap_pgs}/31",
+            "planes": f"{plane_cnt}/65536",
+            "brushes": f"{brush_cnt}/16384",
+            "vertices": f"{vert_cnt}/524288",
+            "triangles": idx_cnt // 3,
+            "static_models": f"{static_models}/65535",
+            "server_gentities": f"{server_gentities}/1024",
+        },
+        "map_lines": map_txt.count("\n"),
+        "detail_face_lines": detail_face_lines,
+        "struct_face_lines": struct_face_lines,
+        "caulk_face_lines": caulk_face_lines,
+        "web_ui": web_info,
+    }
+
+
+def main():
+    print("=" * 78)
+    print("  FULL-SPECTRUM CoD2 1.3 QA, TEXTURE, PLAYABILITY, RUNTIME & UX/UI AUDIT")
+    print("=" * 78)
+    m = build_mp_budavar()
+
+    all_secs = (0, 1, 2, 3, 4, 5, 6)
+    z_up_errs, z_leg_errs, z_sec_counts = audit_zero_z_fighting(m, upgraded_sectors=all_secs)
+    t_errs, t_info = audit_textures_and_materials(m)
+    p_errs, p_info = audit_playability_and_spawns(m)
+    r_errs, r_info = audit_runtime_blockers_and_ux(m)
+
+    sec_stats = defaultdict(lambda: {"structural": 0, "detail": 0, "total": 0})
+    for b in m.world_brushes:
+        st = sec_stats[b.sector_id]
+        st["total"] += 1
+        if b.is_detail:
+            st["detail"] += 1
+        else:
+            st["structural"] += 1
+
+    tot_s = sum(v["structural"] for v in sec_stats.values())
+    tot_d = sum(v["detail"] for v in sec_stats.values())
+    tot_b = sum(v["total"] for v in sec_stats.values())
+
+    print("\n[1] ALL-SECTOR LEGO MICRO-ARCHITECTURE DENSITY:")
+    for sid in sorted(sec_stats.keys()):
+        s = sec_stats[sid]
+        zc = z_sec_counts.get(sid, 0)
+        print(f"    Sector {sid}: total={s['total']:4d} (structural[0]={s['structural']:3d}, detail[134217728]={s['detail']:4d}) | z_fights={zc}")
+    print(f"    -------------------------------------------------------------------------")
+    print(f"    TOTAL   : total={tot_b:4d} (structural[0]={tot_s:3d}, detail[134217728]={tot_d:4d}) | detail_ratio={100.0*tot_d/max(1,tot_b):.1f}%")
+
+    print(f"\n[2] FULL-MAP ZERO Z-FIGHTING AUDIT: {len(z_up_errs)} overlaps")
+    for e in z_up_errs[:30]:
+        print("   ", e)
+
+    print(f"\n[3] TEXTURE, BINARY MATERIAL & IWI v5 MIP-CHAIN AUDIT: {len(t_errs)} issues | {t_info}")
+    for e in t_errs[:25]:
+        print("   ", e)
+
+    print(f"\n[4] PLAYABILITY, 76 SPAWNS, 5 GAMETYPES & 13 KEY DOORWAYS AUDIT: {len(p_errs)} issues")
+    print(f"    Spawns={p_info['total_spawns']} {p_info['spawn_breakdown']} | HQ Radios={p_info['hq_radios']} | Doorways={p_info['verified_doorways']}")
+    for e in p_errs[:25]:
+        print("   ", e)
+
+    print(f"\n[5] CoD2 1.3 ENGINE RUNTIME-BLOCKER & UX/UI AUDIT: {len(r_errs)} issues")
+    print("   ", r_info["oracle_output"].replace("\n", "\n    "))
+    print(f"    Hard Limits: {r_info['limits']}")
+    print(f"    .map: {r_info['map_lines']} lines | struct_faces={r_info['struct_face_lines']} | detail_faces={r_info['detail_face_lines']} | caulk_faces={r_info['caulk_face_lines']}")
+    print(f"    WebGL 3D UX/UI: {r_info['web_ui']}")
+    for e in r_errs[:25]:
+        print("   ", e)
+
+    total_errs = len(z_up_errs) + len(t_errs) + len(p_errs) + len(r_errs)
+    print("\n" + "=" * 78)
+    if total_errs == 0:
+        print("  [100% PASS — ZERO ERRORS, ZERO Z-FIGHTS, ALL 6 SECTORS CoD2 1.3 VERIFIED!]")
+        print("=" * 78)
+        sys.exit(0)
+    else:
+        print(f"  [AUDIT FOUND {total_errs} ISSUE(S) TO RESOLVE!]")
+        print("=" * 78)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

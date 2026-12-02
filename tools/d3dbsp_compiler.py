@@ -1,0 +1,1374 @@
+#!/usr/bin/python3
+"""
+Call of Duty 2 v1.3 Native IBSP v4 (.d3dbsp) + Radiant iwmap 4 (.map) Compiler
+with Raytraced Sunny Budapest Lightmap & Spatial KD-Tree BSP Generator.
+
+Verified directly against:
+- CoD2rev_Server: com_bsp_load_obj.cpp & cm_load_obj.cpp (Server / Collision)
+- CoD DirectX Renderer: r_bsp_load_obj.cpp (bspVersion == 4 Client Graphics)
+- riicchhaarrd/bsp.c & d3dbsp: exact struct sizes and lump layouts
+"""
+
+import os
+import math
+import json
+import struct
+from dataclasses import dataclass, field
+from typing import Optional
+import numpy as np
+
+IBSP_MAGIC = b"IBSP"
+IBSP_VERSION_COD2 = 4
+LUMP_COUNT = 39
+LIGHTMAP_NONE = 31
+
+# Lump indices (CoD2 IBSP v4)
+LUMP_MATERIALS           = 0
+LUMP_LIGHTBYTES          = 1
+LUMP_LIGHTGRIDENTRIES    = 2
+LUMP_LIGHTGRIDCOLORS     = 3
+LUMP_PLANES              = 4
+LUMP_BRUSHSIDES          = 5
+LUMP_BRUSHES             = 6
+LUMP_TRIANGLES           = 7
+LUMP_DRAWVERTS           = 8
+LUMP_DRAWINDICES         = 9
+LUMP_CULLGROUPS          = 10
+LUMP_CULLGROUPINDICES    = 11
+LUMP_PORTALVERTS         = 17
+LUMP_AABBTREES           = 22
+LUMP_CELLS               = 23
+LUMP_PORTALS             = 24
+LUMP_NODES               = 25
+LUMP_LEAFS               = 26
+LUMP_LEAFBRUSHES         = 27
+LUMP_LEAFSURFACES        = 28
+LUMP_COLLISIONVERTS      = 29
+LUMP_COLLISIONEDGES      = 30
+LUMP_COLLISIONTRIS       = 31
+LUMP_COLLISIONBORDERS    = 32
+LUMP_COLLISIONPARTITIONS = 33
+LUMP_COLLISIONAABBS      = 34
+LUMP_MODELS              = 35
+LUMP_VISIBILITY          = 36
+LUMP_ENTITIES            = 37
+LUMP_PATHCONNECTIONS     = 38
+
+# Material surface & content flags (CoD2)
+MATERIAL_FLAGS_DB = {
+    # Tool & Sky materials
+    "caulk":              (0x00000080, 0x00000001),  # noDraw, solid
+    "nodraw":             (0x00000080, 0x00000001),
+    "clip":               (0x00000080, 0x00012080),  # playerClip | bulletClip | missileClip
+    "clip_player":        (0x00000080, 0x00010000),  # playerClip
+    "clip_missile":       (0x00000080, 0x00012080),
+    "ladder":             (0x00000088, 0x00000001),  # ladder | noDraw, solid
+    "trigger":            (0x00000080, 0x40000000),  # trigger contents
+    "sky_toujane":        (0x00000004, 0x00000800),  # sky
+    "sky_rhinecrossing":  (0x00000004, 0x00000800),
+    "water_duhoc":        (0x01400000, 0x00000020),  # water
+
+    # Custom Budapest vistas & decals
+    "budavar_vista_east":        (0x00020000, 0x00000001),
+    "budavar_vista_north":       (0x00020000, 0x00000001),
+    "budavar_vista_south":       (0x00020000, 0x00000001),
+    "budavar_vista_west":        (0x00020000, 0x00000001),
+    "budavar_soskut_stone":      (0x01200000, 0x00000001),  # rock
+    "budavar_zsolnay_tiles":     (0x00300000, 0x00000001),  # brick/tile
+    "budavar_matyas_fresco":     (0x01100000, 0x00000001),  # plaster
+    "budavar_st_stephen_panel":  (0x01500000, 0x00000001),  # wood
+    "budavar_palota_ashlar":     (0x01200000, 0x00000001),  # rock
+    "budavar_buda_cobble":       (0x00100000, 0x00000001),  # stone road
+    "budavar_poster_legoltalom": (0x01000000, 0x00000001),  # paper
+    "budavar_poster_tungsram":   (0x01000000, 0x00000001),
+    "budavar_poster_stuhmer":    (0x01000000, 0x00000001),
+    "budavar_sign_utcatabla":    (0x00e00000, 0x00000001),  # enamel metal
+    "budavar_banner_axis":       (0x00500000, 0x00000001),  # cloth
+}
+
+
+def infer_material_flags(name: str) -> tuple[int, int]:
+    if name in MATERIAL_FLAGS_DB:
+        return MATERIAL_FLAGS_DB[name]
+    nl = name.lower()
+    if "wood" in nl:
+        return (0x01500000, 0x00000001)
+    if "brick" in nl or "rooftile" in nl or "clay" in nl:
+        return (0x00300000, 0x00000001)
+    if "plaster" in nl or "wallpaper" in nl:
+        return (0x01100000, 0x00000001)
+    if "carpet" in nl or "velvet" in nl or "cloth" in nl:
+        return (0x00400000, 0x00000001)
+    if "glass" in nl or "stainglass" in nl:
+        return (0x00a00000, 0x00000001)
+    if "iron" in nl or "metal" in nl:
+        return (0x00e00000, 0x00000001)
+    if "cobble" in nl or "asphalt" in nl or "sidewalk" in nl:
+        return (0x00100000, 0x00000001)
+    if "grass" in nl:
+        return (0x00b00000, 0x00000001)
+    # Default stone/concrete
+    return (0x01200000, 0x00000001)
+
+
+@dataclass
+class QuadFace:
+    """Arbitrary convex 4-vertex face with outward normal, world/explicit UVs, and lighting flags."""
+    verts: list[tuple[float, float, float]]  # 4 vertices in CCW order when viewed from +normal
+    normal: tuple[float, float, float]
+    material: str
+    uvs: Optional[list[tuple[float, float]]] = None
+    tex_scale: float = 128.0
+    unlit: bool = False
+    casts_shadow: bool = True
+    color_rgba: tuple[int, int, int, int] = (255, 255, 255, 255)
+    sector_id: int = 0
+
+
+@dataclass
+class TriFace:
+    """Arbitrary 3-vertex triangle (for conical spires, pitched roofs, pediments)."""
+    verts: list[tuple[float, float, float]]  # 3 vertices in CCW order when viewed from +normal
+    normal: tuple[float, float, float]
+    material: str
+    uvs: Optional[list[tuple[float, float]]] = None
+    tex_scale: float = 128.0
+    unlit: bool = False
+    casts_shadow: bool = True
+    color_rgba: tuple[int, int, int, int] = (255, 255, 255, 255)
+    sector_id: int = 0
+
+
+CONTENTS_DETAIL_FLAG = 134217728  # 0x08000000 in CoD2 Radiant iwmap 4
+
+
+@dataclass
+class ConvexBrush:
+    """Axis-aligned or bevel-clipped solid brush for LUMP_BRUSHES & iwmap 4 export."""
+    mins: tuple[float, float, float]
+    maxs: tuple[float, float, float]
+    materials: dict[str, str]  # keys: nx, px, ny, py, nz, pz
+    bevel_planes: list[tuple[tuple[float, float, float], float, str]] = field(default_factory=list)
+    is_detail: bool = False
+    non_colliding: bool = False
+    tex_scale: tuple[float, float] = (128.0, 128.0)
+    tex_offset: tuple[float, float] = (0.0, 0.0)
+    tex_rot: float = 0.0
+    sector_id: int = 0
+
+
+class CoD2MapBuilder:
+    def __init__(self, map_name: str = "mp_budavar"):
+        self.map_name = map_name
+        self.current_sector: int = 0
+        self.world_brushes: list[ConvexBrush] = []
+        self.submodels: list[tuple[dict[str, str], list[ConvexBrush]]] = []  # (entity_kv, brushes)
+        self.faces: list[QuadFace | TriFace] = []
+        self.entities: list[dict[str, str]] = []
+        # Point lights (indoor warm lanterns, church chandeliers, casemate torches, St Stephen Hall)
+        self.point_lights: list[tuple[tuple[float, float, float], tuple[float, float, float], float]] = []
+
+        # Sunny Budapest late-morning sun (shining from ESE across the Danube: azimuth 118 deg, elev 53 deg)
+        az = math.radians(118.0)
+        el = math.radians(53.0)
+        # Vector pointing TOWARD the sun
+        self.sun_to_sky = np.array([
+            math.cos(el) * math.cos(az),
+            math.cos(el) * math.sin(az),
+            math.sin(el),
+        ], dtype=np.float32)
+        self.sun_to_sky /= np.linalg.norm(self.sun_to_sky)
+
+    def set_sector(self, sector_id: int):
+        """Sets the active spatial sector tag for per-sector structural/detail brush accounting."""
+        self.current_sector = sector_id
+
+    def add_point_light(self, origin: tuple[float, float, float], color_rgb=(1.0, 0.84, 0.58), radius=340.0):
+        self.point_lights.append((origin, color_rgb, radius))
+
+    def add_entity(self, **kwargs):
+        ent = {k: str(v) for k, v in kwargs.items()}
+        self.entities.append(ent)
+
+    def add_misc_model(self, model: str, origin: tuple[float, float, float], angles=(0, 0, 0), scale: float = 1.0):
+        kv = {
+            "classname": "misc_model",
+            "model": f"xmodel/{model}",
+            "origin": f"{origin[0]:.1f} {origin[1]:.1f} {origin[2]:.1f}",
+            "angles": f"{angles[0]:.1f} {angles[1]:.1f} {angles[2]:.1f}",
+        }
+        if abs(scale - 1.0) > 1e-3:
+            kv["modelscale"] = f"{scale:.2f}"
+        self.entities.append(kv)
+
+    def add_trigger_box(self, mins: tuple[float, float, float], maxs: tuple[float, float, float], **kv):
+        brush = ConvexBrush(
+            mins=mins,
+            maxs=maxs,
+            materials={k: "trigger" for k in ("nx", "px", "ny", "py", "nz", "pz")},
+            is_detail=False,
+            sector_id=self.current_sector,
+        )
+        cx = 0.5 * (mins[0] + maxs[0])
+        cy = 0.5 * (mins[1] + maxs[1])
+        cz = 0.5 * (mins[2] + maxs[2])
+        ent_kv = {k: str(v) for k, v in kv.items()}
+        if "origin" not in ent_kv:
+            ent_kv["origin"] = f"{cx:.1f} {cy:.1f} {cz:.1f}"
+        self.submodels.append((ent_kv, [brush]))
+
+    def add_box(
+        self,
+        x0: float, y0: float, z0: float,
+        x1: float, y1: float, z1: float,
+        mat_all: str = "budavar_soskut_stone",
+        mats: Optional[dict[str, str]] = None,
+        tex_scale: float = 128.0,
+        collide: bool = True,
+        render: bool = True,
+        unlit: bool = False,
+        casts_shadow: bool = True,
+        face_uvs: Optional[dict[str, list[tuple[float, float]]]] = None,
+        detail: bool = False,
+        visible_faces: Optional[tuple[str, ...] | set[str]] = None,
+        tex_scale_xy: Optional[tuple[float, float]] = None,
+        tex_offset: tuple[float, float] = (0.0, 0.0),
+        tex_rot: float = 0.0,
+        emit_map_brush: bool = False,
+    ):
+        assert x0 < x1 and y0 < y1 and z0 < z1, f"Degenerate box: {(x0,y0,z0)}..{(x1,y1,z1)}"
+        all_keys = ("nx", "px", "ny", "py", "nz", "pz")
+        if visible_faces is not None:
+            vis_set = set(visible_faces)
+            m = {k: (mat_all if k in vis_set else "caulk") for k in all_keys}
+        else:
+            m = {k: mat_all for k in all_keys}
+        if mats:
+            m.update(mats)
+
+        ts_xy = tex_scale_xy if tex_scale_xy is not None else (tex_scale, tex_scale)
+
+        if collide or emit_map_brush:
+            self.world_brushes.append(ConvexBrush(
+                mins=(x0, y0, z0),
+                maxs=(x1, y1, z1),
+                materials=m,
+                is_detail=detail,
+                non_colliding=(not collide),
+                tex_scale=ts_xy,
+                tex_offset=tex_offset,
+                tex_rot=tex_rot,
+                sector_id=self.current_sector,
+            ))
+
+        if not render:
+            return
+
+        # Emit visible faces (skip caulk / nodraw / clip / trigger / ladder)
+        skip_render = {"caulk", "nodraw", "clip", "clip_player", "clip_missile", "trigger", "ladder"}
+
+        # Exact CCW vertex order when viewed from outside along +normal:
+        face_defs = [
+            ("nx", (-1.0, 0.0, 0.0), [(x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)]),
+            ("px", ( 1.0, 0.0, 0.0), [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)]),
+            ("ny", ( 0.0,-1.0, 0.0), [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)]),
+            ("py", ( 0.0, 1.0, 0.0), [(x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1)]),
+            ("nz", ( 0.0, 0.0,-1.0), [(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)]),
+            ("pz", ( 0.0, 0.0, 1.0), [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]),
+        ]
+
+        rot_rad = math.radians(tex_rot) if abs(tex_rot) > 1e-4 else 0.0
+        cos_r = math.cos(rot_rad)
+        sin_r = math.sin(rot_rad)
+
+        for key, nrm, vlist in face_defs:
+            fmat = m[key]
+            if fmat in skip_render:
+                continue
+            is_sky = fmat.startswith("sky_")
+            uv_override = face_uvs.get(key) if face_uvs else None
+            if uv_override is None and (tex_scale_xy is not None or tex_offset != (0.0, 0.0) or abs(tex_rot) > 1e-4):
+                _, t_vec, b_vec = self._tangent_basis(nrm)
+                uv_override = []
+                for vx, vy, vz in vlist:
+                    vp = np.array([vx, vy, vz], dtype=np.float32)
+                    ru = float(np.dot(vp, t_vec))
+                    rv = -float(np.dot(vp, b_vec))
+                    if abs(tex_rot) > 1e-4:
+                        ru, rv = (ru * cos_r - rv * sin_r), (ru * sin_r + rv * cos_r)
+                    u_f = (ru + tex_offset[0]) / ts_xy[0]
+                    v_f = (rv + tex_offset[1]) / ts_xy[1]
+                    uv_override.append((u_f, v_f))
+
+            self.faces.append(QuadFace(
+                verts=vlist,
+                normal=nrm,
+                material=fmat,
+                uvs=uv_override,
+                tex_scale=tex_scale,
+                unlit=(unlit or is_sky),
+                casts_shadow=(casts_shadow and not is_sky and collide),
+                sector_id=self.current_sector,
+            ))
+
+    def add_detail_box(
+        self,
+        x0: float, y0: float, z0: float,
+        x1: float, y1: float, z1: float,
+        mat: str,
+        visible_faces: tuple[str, ...] | set[str] = ("nx", "px", "ny", "py", "nz", "pz"),
+        mats: Optional[dict[str, str]] = None,
+        tex_scale: float = 64.0,
+        tex_scale_xy: Optional[tuple[float, float]] = None,
+        tex_offset: tuple[float, float] = (0.0, 0.0),
+        tex_rot: float = 0.0,
+        collide: bool = True,
+        casts_shadow: bool = True,
+    ):
+        """
+        Adds a fine-grid architectural 'detail' brush (content flag 134217728 in .map)
+        with automatic 'caulk' on all unseen/touching faces NOT in visible_faces (Zero Z-Fighting).
+        """
+        self.add_box(
+            x0, y0, z0, x1, y1, z1,
+            mat_all=mat,
+            mats=mats,
+            tex_scale=tex_scale,
+            collide=collide,
+            emit_map_brush=True,
+            detail=True,
+            visible_faces=visible_faces,
+            tex_scale_xy=tex_scale_xy,
+            tex_offset=tex_offset,
+            tex_rot=tex_rot,
+            casts_shadow=casts_shadow,
+        )
+
+    def add_sloped_wedge(
+        self,
+        x0: float, y0: float, z0: float,
+        x1: float, y1: float, z1: float,
+        slope_dir: str,  # '+x' (high at x1, low at x0), '-x', '+y', '-y'
+        mat_slope: str,
+        mat_sides: str = "caulk",
+        mat_high_back: str = "caulk",
+        mat_bottom: str = "caulk",
+        tex_scale: float = 64.0,
+        detail: bool = True,
+        collide: bool = True,
+    ):
+        """
+        Builds a genuine 5-sided sloped wedge brush (for weathered plinth drips, buttress caps,
+        chimney shoulders, roof slopes & angled shoes) in BOTH iwmap 4 (.map) AND IBSP v4 (.d3dbsp)!
+        """
+        assert x0 < x1 and y0 < y1 and z0 < z1
+        dx, dy, dz = (x1 - x0), (y1 - y0), (z1 - z0)
+        if slope_dir == "+x":
+            # Low at x0 (z=z0), high at x1 (z=z1): outward normal (-dz, 0, dx)
+            ln = math.hypot(dz, dx)
+            snrm = (-dz / ln, 0.0, dx / ln)
+            sdist = snrm[0] * x0 + snrm[2] * z0
+            quad = [(x0, y1, z0), (x0, y0, z0), (x1, y0, z1), (x1, y1, z1)]
+            tri_ny = [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1)]
+            tri_py = [(x1, y1, z0), (x0, y1, z0), (x1, y1, z1)]
+            back_face = ("px", (1.0, 0.0, 0.0), [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)])
+            mats = {"nx": "caulk", "px": mat_high_back, "ny": mat_sides, "py": mat_sides, "nz": mat_bottom, "pz": "caulk"}
+            tris = [(tri_ny, (0.0, -1.0, 0.0)), (tri_py, (0.0, 1.0, 0.0))]
+        elif slope_dir == "-x":
+            # High at x0 (z=z1), low at x1 (z=z0): outward normal (+dz, 0, dx)
+            ln = math.hypot(dz, dx)
+            snrm = (dz / ln, 0.0, dx / ln)
+            sdist = snrm[0] * x1 + snrm[2] * z0
+            quad = [(x1, y0, z0), (x1, y1, z0), (x0, y1, z1), (x0, y0, z1)]
+            tri_ny = [(x0, y0, z0), (x1, y0, z0), (x0, y0, z1)]
+            tri_py = [(x1, y1, z0), (x0, y1, z0), (x0, y1, z1)]
+            back_face = ("nx", (-1.0, 0.0, 0.0), [(x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)])
+            mats = {"nx": mat_high_back, "px": "caulk", "ny": mat_sides, "py": mat_sides, "nz": mat_bottom, "pz": "caulk"}
+            tris = [(tri_ny, (0.0, -1.0, 0.0)), (tri_py, (0.0, 1.0, 0.0))]
+        elif slope_dir == "+y":
+            # Low at y0 (z=z0), high at y1 (z=z1): outward normal (0, -dz, dy)
+            ln = math.hypot(dz, dy)
+            snrm = (0.0, -dz / ln, dy / ln)
+            sdist = snrm[1] * y0 + snrm[2] * z0
+            quad = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z1), (x0, y1, z1)]
+            tri_nx = [(x0, y1, z0), (x0, y0, z0), (x0, y1, z1)]
+            tri_px = [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1)]
+            back_face = ("py", (0.0, 1.0, 0.0), [(x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1)])
+            mats = {"nx": mat_sides, "px": mat_sides, "ny": "caulk", "py": mat_high_back, "nz": mat_bottom, "pz": "caulk"}
+            tris = [(tri_nx, (-1.0, 0.0, 0.0)), (tri_px, (1.0, 0.0, 0.0))]
+        elif slope_dir == "-y":
+            # High at y0 (z=z1), low at y1 (z=z0): outward normal (0, +dz, dy)
+            ln = math.hypot(dz, dy)
+            snrm = (0.0, dz / ln, dy / ln)
+            sdist = snrm[1] * y1 + snrm[2] * z0
+            quad = [(x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1)]
+            tri_nx = [(x0, y1, z0), (x0, y0, z0), (x0, y0, z1)]
+            tri_px = [(x1, y0, z0), (x1, y1, z0), (x1, y0, z1)]
+            back_face = ("ny", (0.0, -1.0, 0.0), [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)])
+            mats = {"nx": mat_sides, "px": mat_sides, "ny": mat_high_back, "py": "caulk", "nz": mat_bottom, "pz": "caulk"}
+            tris = [(tri_nx, (-1.0, 0.0, 0.0)), (tri_px, (1.0, 0.0, 0.0))]
+        else:
+            raise ValueError(slope_dir)
+
+        self.world_brushes.append(ConvexBrush(
+            mins=(x0, y0, z0),
+            maxs=(x1, y1, z1),
+            materials=mats,
+            bevel_planes=[(snrm, sdist, mat_slope)],
+            is_detail=detail,
+            tex_scale=(tex_scale, tex_scale),
+            sector_id=self.current_sector,
+        ))
+
+        self.faces.append(QuadFace(verts=quad, normal=snrm, material=mat_slope, tex_scale=tex_scale, casts_shadow=collide, sector_id=self.current_sector))
+        if mat_sides != "caulk":
+            for tv, tn in tris:
+                self.faces.append(TriFace(verts=tv, normal=tn, material=mat_sides, tex_scale=tex_scale, casts_shadow=collide, sector_id=self.current_sector))
+        if mat_high_back != "caulk":
+            self.faces.append(QuadFace(verts=back_face[2], normal=back_face[1], material=mat_high_back, tex_scale=tex_scale, casts_shadow=collide, sector_id=self.current_sector))
+        if mat_bottom != "caulk":
+            self.faces.append(QuadFace(verts=[(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)], normal=(0.0, 0.0, -1.0), material=mat_bottom, tex_scale=tex_scale, casts_shadow=collide, sector_id=self.current_sector))
+
+    def add_decal_panel(
+        self,
+        wall_axis: str,  # 'nx', 'px', 'ny', 'py'
+        pos_fixed: float,
+        u_min: float, u_max: float,
+        z_min: float, z_max: float,
+        material: str,
+        uv_rect: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0),
+        unlit: bool = False,
+    ):
+        """Places a crisp 0-collision visual poster, street plaque, banner, or panorama panel."""
+        u0, v0, u1, v1 = uv_rect
+        uvs = [(u0, v1), (u1, v1), (u1, v0), (u0, v0)]
+        if wall_axis == "nx":  # facing West (-X)
+            verts = [(pos_fixed, u_max, z_min), (pos_fixed, u_min, z_min), (pos_fixed, u_min, z_max), (pos_fixed, u_max, z_max)]
+            nrm = (-1.0, 0.0, 0.0)
+        elif wall_axis == "px":  # facing East (+X)
+            verts = [(pos_fixed, u_min, z_min), (pos_fixed, u_max, z_min), (pos_fixed, u_max, z_max), (pos_fixed, u_min, z_max)]
+            nrm = (1.0, 0.0, 0.0)
+        elif wall_axis == "ny":  # facing South (-Y)
+            verts = [(u_min, pos_fixed, z_min), (u_max, pos_fixed, z_min), (u_max, pos_fixed, z_max), (u_min, pos_fixed, z_max)]
+            nrm = (0.0, -1.0, 0.0)
+        elif wall_axis == "py":  # facing North (+Y)
+            verts = [(u_max, pos_fixed, z_min), (u_min, pos_fixed, z_min), (u_min, pos_fixed, z_max), (u_max, pos_fixed, z_max)]
+            nrm = (0.0, 1.0, 0.0)
+        else:
+            raise ValueError(wall_axis)
+
+        self.faces.append(QuadFace(
+            verts=verts,
+            normal=nrm,
+            material=material,
+            uvs=uvs,
+            unlit=unlit,
+            casts_shadow=False,
+            sector_id=self.current_sector,
+        ))
+
+    def add_conical_roof(
+        self,
+        cx: float, cy: float, z_base: float, z_tip: float,
+        radius: float, sides: int, material: str, tex_scale: float = 128.0
+    ):
+        """Creates an N-sided conical stone/slate spire."""
+        tip = np.array([cx, cy, z_tip], dtype=np.float64)
+        for i in range(sides):
+            a0 = 2.0 * math.pi * i / sides
+            a1 = 2.0 * math.pi * (i + 1) / sides
+            p0 = np.array([cx + radius * math.cos(a0), cy + radius * math.sin(a0), z_base], dtype=np.float64)
+            p1 = np.array([cx + radius * math.cos(a1), cy + radius * math.sin(a1), z_base], dtype=np.float64)
+            cr = np.cross(p1 - p0, tip - p0)
+            nrm = cr / (np.linalg.norm(cr) + 1e-9)
+            self.faces.append(TriFace(
+                verts=[tuple(p0), tuple(p1), tuple(tip)],
+                normal=tuple(nrm),
+                material=material,
+                uvs=[(0.0, 1.0), (1.0, 1.0), (0.5, 0.0)],
+                tex_scale=tex_scale,
+                casts_shadow=True,
+                sector_id=self.current_sector,
+            ))
+        r_in = radius * 0.65
+        self.add_box(cx - r_in, cy - r_in, z_base, cx + r_in, cy + r_in, z_tip - 16.0, mat_all="clip", render=False, detail=True)
+
+    def add_gable_roof(
+        self,
+        x0: float, y0: float, x1: float, y1: float, z_eave: float, z_ridge: float,
+        ridge_axis: str, mat_roof: str, mat_gable: str, tex_scale: float = 128.0, detail: bool = False
+    ):
+        """Creates a real 2-wedge pitched gable roof in BOTH .map (iwmap 4) AND .d3dbsp!"""
+        if ridge_axis == "y":
+            xm = round(0.5 * (x0 + x1))
+            self.add_sloped_wedge(x0, y0, z_eave, xm, y1, z_ridge, "+x", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail)
+            self.add_sloped_wedge(xm, y0, z_eave, x1, y1, z_ridge, "-x", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail)
+        else:
+            ym = round(0.5 * (y0 + y1))
+            self.add_sloped_wedge(x0, y0, z_eave, x1, ym, z_ridge, "+y", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail)
+            self.add_sloped_wedge(x0, ym, z_eave, x1, y1, z_ridge, "-y", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail)
+
+    def add_stairs(
+        self,
+        x0: float, y0: float, x1: float, y1: float,
+        z_bottom: float, z_top: float,
+        direction: str,  # '+y', '-y', '+x', '-x'
+        mat_top: str = "mtl_caen_stair_run_ext_01",
+        mat_riser: str = "mtl_caen_stair_rise_ext_01",
+        mat_side: str = "budavar_soskut_stone",
+        step_height: float = 8.0,
+        nosing: float = 2.0,
+        tread_thick: float = 2.0,
+        caulk_sides: tuple[str, ...] = (),
+    ):
+        """
+        Builds realistic micro-detailed CoD2 stairs (flag 134217728 detail):
+        Each step has a recessed riser block + an overhanging 2u-thick tread slab with front nosing,
+        and caulk on all unseen rear/bottom/abutting faces (Zero Z-Fighting, smooth 8u walk-up).
+        """
+        dz = z_top - z_bottom
+        n_steps = max(2, int(round(dz / step_height)))
+        sh = dz / n_steps
+        c_set = set(caulk_sides)
+
+        for i in range(n_steps):
+            zt = round(z_bottom + (i + 1) * sh, 2)
+            zb_step = round(z_bottom + i * sh, 2)
+            zt_riser = round(zt - tread_thick, 2) if (sh > tread_thick + 1.0 and nosing > 0.0) else zt
+
+            if direction == "+y":
+                sy0 = round(y0 + (y1 - y0) * (i / n_steps), 2)
+                sy1 = round(y0 + (y1 - y0) * ((i + 1) / n_steps), 2)
+                # Riser + core support (from z_bottom..zt_riser, non-overlapping with previous steps!)
+                vis_r = {"ny", "nx", "px"} - c_set
+                self.add_detail_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_side, visible_faces=vis_r, mats={"ny": mat_riser if "ny" in vis_r else "caulk"}, tex_scale=64.0)
+                if zt_riser < zt:
+                    vis_t = {"pz", "ny", "nz", "nx", "px"} - c_set
+                    self.add_detail_box(x0, sy0 - nosing, zt_riser, x1, sy1, zt, mat_top, visible_faces=vis_t, mats={"nx": mat_side if "nx" in vis_t else "caulk", "px": mat_side if "px" in vis_t else "caulk"}, tex_scale=64.0)
+            elif direction == "-y":
+                sy1 = round(y1 - (y1 - y0) * (i / n_steps), 2)
+                sy0 = round(y1 - (y1 - y0) * ((i + 1) / n_steps), 2)
+                vis_r = {"py", "nx", "px"} - c_set
+                self.add_detail_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_side, visible_faces=vis_r, mats={"py": mat_riser if "py" in vis_r else "caulk"}, tex_scale=64.0)
+                if zt_riser < zt:
+                    vis_t = {"pz", "py", "nz", "nx", "px"} - c_set
+                    self.add_detail_box(x0, sy0, zt_riser, x1, sy1 + nosing, zt, mat_top, visible_faces=vis_t, mats={"nx": mat_side if "nx" in vis_t else "caulk", "px": mat_side if "px" in vis_t else "caulk"}, tex_scale=64.0)
+            elif direction == "+x":
+                sx0 = round(x0 + (x1 - x0) * (i / n_steps), 2)
+                sx1 = round(x0 + (x1 - x0) * ((i + 1) / n_steps), 2)
+                vis_r = {"nx", "ny", "py"} - c_set
+                self.add_detail_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_side, visible_faces=vis_r, mats={"nx": mat_riser if "nx" in vis_r else "caulk"}, tex_scale=64.0)
+                if zt_riser < zt:
+                    vis_t = {"pz", "nx", "nz", "ny", "py"} - c_set
+                    self.add_detail_box(sx0 - nosing, y0, zt_riser, sx1, y1, zt, mat_top, visible_faces=vis_t, mats={"ny": mat_side if "ny" in vis_t else "caulk", "py": mat_side if "py" in vis_t else "caulk"}, tex_scale=64.0)
+            elif direction == "-x":
+                sx1 = round(x1 - (x1 - x0) * (i / n_steps), 2)
+                sx0 = round(x1 - (x1 - x0) * ((i + 1) / n_steps), 2)
+                vis_r = {"px", "ny", "py"} - c_set
+                self.add_detail_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_side, visible_faces=vis_r, mats={"px": mat_riser if "px" in vis_r else "caulk"}, tex_scale=64.0)
+                if zt_riser < zt:
+                    vis_t = {"pz", "px", "nz", "ny", "py"} - c_set
+                    self.add_detail_box(sx0, y0, zt_riser, sx1 + nosing, y1, zt, mat_top, visible_faces=vis_t, mats={"ny": mat_side if "ny" in vis_t else "caulk", "py": mat_side if "py" in vis_t else "caulk"}, tex_scale=64.0)
+            else:
+                raise ValueError(direction)
+        # Smooth player clip ramp underneath/flush with nosings for effortless CoD2 strafe-climbing
+        self.add_box(x0, y0, z_bottom, x1, y1, max(z_bottom + 4.0, z_bottom + sh), mat_all="caulk", render=False, detail=True)
+
+    @staticmethod
+    def _tangent_basis(normal: tuple[float, float, float]):
+        n = np.array(normal, dtype=np.float32)
+        n /= (np.linalg.norm(n) + 1e-9)
+        up = np.array([0.0, 0.0, 1.0], dtype=np.float32)
+        if abs(n[2]) > 0.92:
+            t = np.array([1.0, 0.0, 0.0], dtype=np.float32)
+        else:
+            t = np.cross(up, n)
+            t /= (np.linalg.norm(t) + 1e-9)
+        b = np.cross(n, t)
+        b /= (np.linalg.norm(b) + 1e-9)
+        return n, t, b
+
+    def _compute_sun_and_lightmap(self):
+        """
+        Packs lit faces into a 512x512 radiosity / 1024x1024 shadowmap atlas (4 MB DiskGfxLightmap)
+        with 128x128 = 16,384 unique tile slots, raytracing sunny Budapest shadows + indoor point lights.
+        """
+        occluder_mins = []
+        occluder_maxs = []
+        for b in self.world_brushes:
+            mats_set = set(b.materials.values())
+            if mats_set.issubset({"caulk", "clip", "clip_player", "clip_missile", "trigger", "ladder", "sky_toujane", "sky_rhinecrossing"}):
+                continue
+            if any(m.startswith("sky_") or m.startswith("budavar_vista_") for m in mats_set):
+                continue
+            # Filter out tiny <4u micro-moldings from macro sun-ray occluder list for instant baking
+            dx = b.maxs[0] - b.mins[0]
+            dy = b.maxs[1] - b.mins[1]
+            dz = b.maxs[2] - b.mins[2]
+            if b.is_detail and min(dx, dy) < 4.0 and dz < 16.0:
+                continue
+            occluder_mins.append(b.mins)
+            occluder_maxs.append(b.maxs)
+
+        occ_min = np.array(occluder_mins, dtype=np.float32) if occluder_mins else np.zeros((0, 3), dtype=np.float32)
+        occ_max = np.array(occluder_maxs, dtype=np.float32) if occluder_maxs else np.zeros((0, 3), dtype=np.float32)
+
+        # Lightmap grid: 128 x 128 = 16,384 tiles per 4MB DiskGfxLightmap page
+        GRID = 128
+        TILES_PER_PAGE = GRID * GRID
+        RAD_RES = 512
+        SHD_RES = 1024
+
+        face_lids = []
+        face_lmap_uvs = []
+        lit_slot = 0
+        tile_jobs = []
+
+        for f_idx, f in enumerate(self.faces):
+            if f.unlit:
+                face_lids.append(LIGHTMAP_NONE)
+                face_lmap_uvs.append([(0.5, 0.5)] * len(f.verts))
+                continue
+
+            lid = lit_slot // TILES_PER_PAGE
+            slot = lit_slot % TILES_PER_PAGE
+            lit_slot += 1
+            gx = slot % GRID
+            gy = slot // GRID
+
+            su0 = (gx * 8 + 1.0) / SHD_RES
+            sv0 = (gy * 8 + 1.0) / SHD_RES
+            su1 = (gx * 8 + 7.0) / SHD_RES
+            sv1 = (gy * 8 + 7.0) / SHD_RES
+
+            face_lids.append(lid)
+            if len(f.verts) == 4:
+                face_lmap_uvs.append([(su0, sv0), (su1, sv0), (su1, sv1), (su0, sv1)])
+            else:
+                face_lmap_uvs.append([(su0, sv0), (su1, sv0), (0.5 * (su0 + su1), sv1)])
+
+            tile_jobs.append((f, lid, gx, gy))
+
+        n_pages = max(1, (lit_slot + TILES_PER_PAGE - 1) // TILES_PER_PAGE)
+        assert n_pages <= 31, f"Exceeded CoD2 max 31 lightmap pages: {n_pages}"
+
+        rad_r_pages = []
+        rad_g_pages = []
+        rad_b_pages = []
+        shd_pages = []
+        for _ in range(n_pages):
+            rr_p = np.zeros((RAD_RES, RAD_RES, 4), dtype=np.uint8)
+            rg_p = np.zeros((RAD_RES, RAD_RES, 4), dtype=np.uint8)
+            rb_p = np.zeros((RAD_RES, RAD_RES, 4), dtype=np.uint8)
+            rr_p[:, :] = [118, 118, 118, 255]
+            rg_p[:, :] = [122, 122, 122, 255]
+            rb_p[:, :] = [132, 132, 132, 255]
+            rad_r_pages.append(rr_p)
+            rad_g_pages.append(rg_p)
+            rad_b_pages.append(rb_p)
+            shd_pages.append(np.full((SHD_RES, SHD_RES), 235, dtype=np.uint8))
+
+        sun_dir = self.sun_to_sky
+        inv_sun = np.where(np.abs(sun_dir) > 1e-6, 1.0 / sun_dir, 1e9).astype(np.float32)
+
+        def trace_sun_batch(pts: np.ndarray) -> np.ndarray:
+            if occ_min.shape[0] == 0 or pts.shape[0] == 0:
+                return np.ones(pts.shape[0], dtype=np.float32)
+            vis = np.ones(pts.shape[0], dtype=np.float32)
+            for s in range(0, pts.shape[0], 512):
+                p = pts[s:s + 512]
+                t1 = (occ_min[None, :, :] - p[:, None, :]) * inv_sun[None, None, :]
+                t2 = (occ_max[None, :, :] - p[:, None, :]) * inv_sun[None, None, :]
+                tmin = np.maximum.reduce(np.minimum(t1, t2), axis=2)
+                tmax = np.minimum.reduce(np.maximum(t1, t2), axis=2)
+                hit = (tmax >= np.maximum(tmin, 2.5)) & (tmin < 3200.0)
+                blocked = np.any(hit, axis=1)
+                vis[s:s + 512] = np.where(blocked, 0.0, 1.0)
+            return vis
+
+        pl_pos = np.array([p[0] for p in self.point_lights], dtype=np.float32) if self.point_lights else np.zeros((0, 3), dtype=np.float32)
+        pl_col = np.array([p[1] for p in self.point_lights], dtype=np.float32) if self.point_lights else np.zeros((0, 3), dtype=np.float32)
+        pl_rad = np.array([p[2] for p in self.point_lights], dtype=np.float32) if self.point_lights else np.zeros((0,), dtype=np.float32)
+
+        # 2x2 sample grid per tile (upsampled to 4x4 radiosity & 8x8 shadowmap)
+        S = 2
+        grid_uv = np.linspace(0.22, 0.78, S, dtype=np.float32)
+        uu, vv = np.meshgrid(grid_uv, grid_uv)
+        uu_f = uu.ravel()
+        vv_f = vv.ravel()
+
+        all_pts = []
+        all_nrms = []
+        for f, lid, gx, gy in tile_jobs:
+            v0 = np.array(f.verts[0], dtype=np.float32)
+            v1 = np.array(f.verts[1], dtype=np.float32)
+            v2 = np.array(f.verts[2], dtype=np.float32)
+            v3 = np.array(f.verts[3] if len(f.verts) == 4 else f.verts[2], dtype=np.float32)
+            nrm = np.array(f.normal, dtype=np.float32)
+            pts = (
+                (1 - uu_f)[:, None] * (1 - vv_f)[:, None] * v0[None, :]
+                + uu_f[:, None] * (1 - vv_f)[:, None] * v1[None, :]
+                + uu_f[:, None] * vv_f[:, None] * v2[None, :]
+                + (1 - uu_f)[:, None] * vv_f[:, None] * v3[None, :]
+                + 1.5 * nrm[None, :]
+            )
+            all_pts.append(pts)
+            all_nrms.append(np.repeat(nrm[None, :], S * S, axis=0))
+
+        if all_pts:
+            pts_arr = np.concatenate(all_pts, axis=0)
+            nrm_arr = np.concatenate(all_nrms, axis=0)
+            ndotl = np.clip(np.sum(nrm_arr * sun_dir[None, :], axis=1), 0.0, 1.0)
+            sun_vis = trace_sun_batch(pts_arr)
+            sun_factor = sun_vis * (0.25 + 0.75 * ndotl)
+            sun_factor = np.where(ndotl <= 0.01, 0.0, sun_factor)
+
+            pl_rgb_acc = np.zeros((pts_arr.shape[0], 3), dtype=np.float32)
+            if pl_pos.shape[0] > 0:
+                for li in range(pl_pos.shape[0]):
+                    dvec = pl_pos[li][None, :] - pts_arr
+                    dist = np.linalg.norm(dvec, axis=1) + 1e-4
+                    mask = dist < pl_rad[li]
+                    if np.any(mask):
+                        atten = np.square(1.0 - dist[mask] / pl_rad[li])
+                        ldot = np.clip(np.sum((dvec[mask] / dist[mask, None]) * nrm_arr[mask], axis=1), 0.15, 1.0)
+                        pl_rgb_acc[mask] += (atten * ldot)[:, None] * pl_col[li][None, :] * 145.0
+
+            sky_hemi = 0.5 + 0.5 * nrm_arr[:, 2]
+            amb_r = 92.0 + 52.0 * sky_hemi + pl_rgb_acc[:, 0]
+            amb_g = 96.0 + 54.0 * sky_hemi + pl_rgb_acc[:, 1]
+            amb_b = 102.0 + 62.0 * sky_hemi + pl_rgb_acc[:, 2]
+
+            for j_idx, (f, lid, gx, gy) in enumerate(tile_jobs):
+                sl = slice(j_idx * S * S, (j_idx + 1) * S * S)
+                sf_grid = (42.0 + 213.0 * sun_factor[sl]).reshape(S, S)
+                sh_tile = np.kron(sf_grid, np.ones((4, 4), dtype=np.float32))
+                shd_pages[lid][gy * 8:(gy + 1) * 8, gx * 8:(gx + 1) * 8] = np.clip(sh_tile, 0, 255).astype(np.uint8)
+
+                rr = np.kron(amb_r[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32))
+                gg = np.kron(amb_g[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32))
+                bb = np.kron(amb_b[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32))
+
+                rad_r_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :3] = np.clip(rr[:, :, None], 0, 255).astype(np.uint8)
+                rad_g_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :3] = np.clip(gg[:, :, None], 0, 255).astype(np.uint8)
+                rad_b_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :3] = np.clip(bb[:, :, None], 0, 255).astype(np.uint8)
+
+        page_blobs = []
+        for p in range(n_pages):
+            pb = rad_r_pages[p].tobytes() + rad_g_pages[p].tobytes() + rad_b_pages[p].tobytes() + shd_pages[p].tobytes()
+            assert len(pb) == 4 * 1024 * 1024, f"Lightmap page must be 4MB, got {len(pb)}"
+            page_blobs.append(pb)
+        lmap_bytes = b"".join(page_blobs)
+        return lmap_bytes, face_lids, face_lmap_uvs, shd_pages
+
+    def export_iwmap(self, out_map_path: str):
+        """
+        Writes authentic Call of Duty 2 Radiant iwmap 4 source (.map):
+        - Structural brushes emit contentFlags = 0
+        - Detail brushes emit contentFlags = 134217728 (CONTENTS_DETAIL)
+        - Emits explicit UV scale/offset/rotation and sloped bevel planes!
+        """
+        os.makedirs(os.path.dirname(out_map_path), exist_ok=True)
+        lines = ["iwmap 4", "// entity 0", "{"]
+        ws_kv = {
+            "classname": "worldspawn",
+            "ambient": "0.28",
+            "_color": "0.96 0.95 0.90",
+            "sunlight": "1.55",
+            "sundiffusecolor": "0.96 0.94 0.88",
+            "diffusefraction": "0.32",
+            "suncolor": "1.00 0.95 0.84",
+            "sundirection": "-53 118 0",
+        }
+        for k, v in ws_kv.items():
+            lines.append(f'"{k}" "{v}"')
+
+        def fmt_num(v: float) -> str:
+            return f"{int(round(v))}" if abs(v - round(v)) < 1e-3 else f"{v:.2f}"
+
+        def emit_brush(b: ConvexBrush, idx: int):
+            x0, y0, z0 = b.mins
+            x1, y1, z1 = b.maxs
+            m = b.materials
+            cflags = CONTENTS_DETAIL_FLAG if b.is_detail else 0
+            sx, sy = fmt_num(b.tex_scale[0]), fmt_num(b.tex_scale[1])
+            ox, oy = fmt_num(b.tex_offset[0]), fmt_num(b.tex_offset[1])
+            rot = fmt_num(b.tex_rot)
+            tag = "detail" if b.is_detail else "structural"
+            lines.append(f"// brush {idx} ({tag}, sector {b.sector_id})")
+            lines.append("{")
+            lines.append(f" ( {x0:.1f} {y0:.1f} {z0:.1f} ) ( {x0:.1f} {y1:.1f} {z0:.1f} ) ( {x0:.1f} {y0:.1f} {z1:.1f} ) {m['nx']} {sx} {sy} {ox} {oy} {rot} {cflags} lightmap_gray 16384 16384 0 0 0 0")
+            lines.append(f" ( {x1:.1f} {y1:.1f} {z0:.1f} ) ( {x1:.1f} {y0:.1f} {z0:.1f} ) ( {x1:.1f} {y1:.1f} {z1:.1f} ) {m['px']} {sx} {sy} {ox} {oy} {rot} {cflags} lightmap_gray 16384 16384 0 0 0 0")
+            lines.append(f" ( {x1:.1f} {y0:.1f} {z0:.1f} ) ( {x0:.1f} {y0:.1f} {z0:.1f} ) ( {x1:.1f} {y0:.1f} {z1:.1f} ) {m['ny']} {sx} {sy} {ox} {oy} {rot} {cflags} lightmap_gray 16384 16384 0 0 0 0")
+            lines.append(f" ( {x0:.1f} {y1:.1f} {z0:.1f} ) ( {x1:.1f} {y1:.1f} {z0:.1f} ) ( {x0:.1f} {y1:.1f} {z1:.1f} ) {m['py']} {sx} {sy} {ox} {oy} {rot} {cflags} lightmap_gray 16384 16384 0 0 0 0")
+            lines.append(f" ( {x0:.1f} {y0:.1f} {z0:.1f} ) ( {x1:.1f} {y0:.1f} {z0:.1f} ) ( {x0:.1f} {y1:.1f} {z0:.1f} ) {m['nz']} {sx} {sy} {ox} {oy} {rot} {cflags} lightmap_gray 16384 16384 0 0 0 0")
+            lines.append(f" ( {x0:.1f} {y1:.1f} {z1:.1f} ) ( {x1:.1f} {y1:.1f} {z1:.1f} ) ( {x0:.1f} {y0:.1f} {z1:.1f} ) {m['pz']} {sx} {sy} {ox} {oy} {rot} {cflags} lightmap_gray 16384 16384 0 0 0 0")
+            for (pnx, pny, pnz), pdist, bmat in b.bevel_planes:
+                n_v, t_v, b_v = self._tangent_basis((pnx, pny, pnz))
+                p0 = n_v * pdist
+                # Order (p0, p0 + 64*b_v, p0 + 64*t_v) gives inward cross product (dot(cross, n_v) < 0)
+                pa = p0 + 64.0 * b_v
+                pb = p0 + 64.0 * t_v
+                lines.append(
+                    f" ( {p0[0]:.2f} {p0[1]:.2f} {p0[2]:.2f} ) ( {pa[0]:.2f} {pa[1]:.2f} {pa[2]:.2f} ) ( {pb[0]:.2f} {pb[1]:.2f} {pb[2]:.2f} ) "
+                    f"{bmat} {sx} {sy} {ox} {oy} {rot} {cflags} lightmap_gray 16384 16384 0 0 0 0"
+                )
+            lines.append("}")
+
+        for bi, b in enumerate(self.world_brushes):
+            emit_brush(b, bi)
+        lines.append("}")
+
+        ent_num = 1
+        for skv, sbrushes in self.submodels:
+            lines.append(f"// entity {ent_num}")
+            lines.append("{")
+            for k, v in skv.items():
+                if k != "origin":
+                    lines.append(f'"{k}" "{v}"')
+            for sbi, sb in enumerate(sbrushes):
+                emit_brush(sb, sbi)
+            lines.append("}")
+            ent_num += 1
+
+        for ekv in self.entities:
+            lines.append(f"// entity {ent_num}")
+            lines.append("{")
+            for k, v in ekv.items():
+                lines.append(f'"{k}" "{v}"')
+            lines.append("}")
+            ent_num += 1
+
+        with open(out_map_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def compile_d3dbsp(self, out_bsp_path: str, out_web_json_path: Optional[str] = None):
+        """Compiles the entire world, raytraced lightmap, KD-tree BSP, submodels, and entities into IBSP v4."""
+        os.makedirs(os.path.dirname(out_bsp_path), exist_ok=True)
+
+        # 1. Collect unique materials in deterministic order
+        mat_to_idx: dict[str, int] = {}
+
+        def get_mat_id(mname: str) -> int:
+            if mname not in mat_to_idx:
+                mat_to_idx[mname] = len(mat_to_idx)
+            return mat_to_idx[mname]
+
+        get_mat_id("caulk")
+        for b in self.world_brushes:
+            for mname in b.materials.values():
+                get_mat_id(mname)
+            for _, _, mname in b.bevel_planes:
+                get_mat_id(mname)
+        for _, sbrushes in self.submodels:
+            for sb in sbrushes:
+                for mname in sb.materials.values():
+                    get_mat_id(mname)
+        for f in self.faces:
+            get_mat_id(f.material)
+
+        # Build LUMP_MATERIALS (72 bytes each)
+        mat_blobs = []
+        for mname, idx in sorted(mat_to_idx.items(), key=lambda x: x[1]):
+            sflags, cflags = infer_material_flags(mname)
+            nb = mname.encode("ascii")[:63]
+            nb = nb + b"\x00" * (64 - len(nb))
+            mat_blobs.append(struct.pack("<64sII", nb, sflags, cflags))
+        lump_materials = b"".join(mat_blobs)
+
+        # 2. Compute Raytraced Sunny Lightmap (N x 4 MB pages) & per-face lmap UVs
+        lump_lightbytes, face_lids, face_lmap_uvs, shd_pages = self._compute_sun_and_lightmap()
+
+        # 3. Group faces into TriangleSoups (by material_id + lightmap_id, max 16000 verts per soup)
+        grouped_faces: dict[tuple[int, int], list[tuple[int, QuadFace | TriFace]]] = {}
+        for f_idx, f in enumerate(self.faces):
+            mid = get_mat_id(f.material)
+            lid = face_lids[f_idx]
+            grouped_faces.setdefault((mid, lid), []).append((f_idx, f))
+
+        draw_verts_bin = []
+        draw_indices_bin = []
+        tri_soups_bin = []
+        surf_bounds: list[tuple[np.ndarray, np.ndarray]] = []
+        web_meshes = []
+
+        total_verts = 0
+        total_indices = 0
+
+        for (mid, lid), flist in sorted(grouped_faces.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+            # Chunk if needed so uint16 local indices stay well below 65535
+            chunk_start = 0
+            while chunk_start < len(flist):
+                soup_first_vert = total_verts
+                soup_first_idx = total_indices
+                soup_vert_cnt = 0
+                soup_idx_cnt = 0
+                s_min = np.array([1e9, 1e9, 1e9], dtype=np.float32)
+                s_max = np.array([-1e9, -1e9, -1e9], dtype=np.float32)
+
+                mname = [k for k, v in mat_to_idx.items() if v == mid][0]
+                w_pos, w_nrm, w_uv, w_col, w_idx = [], [], [], [], []
+
+                while chunk_start < len(flist) and soup_vert_cnt + 4 <= 16000:
+                    f_idx, f = flist[chunk_start]
+                    chunk_start += 1
+
+                    n_vec, t_vec, b_vec = self._tangent_basis(f.normal)
+                    luvs = face_lmap_uvs[f_idx]
+                    local_base = soup_vert_cnt
+
+                    for vi, vxyz in enumerate(f.verts):
+                        vp = np.array(vxyz, dtype=np.float32)
+                        s_min = np.minimum(s_min, vp)
+                        s_max = np.maximum(s_max, vp)
+
+                        if f.uvs is not None:
+                            u_tex, v_tex = f.uvs[vi]
+                        else:
+                            # World-aligned planar UV projection
+                            u_tex = float(np.dot(vp, t_vec)) / f.tex_scale
+                            v_tex = -float(np.dot(vp, b_vec)) / f.tex_scale
+
+                        lu, lv = luvs[vi]
+                        r_c, g_c, b_c, a_c = f.color_rgba
+                        # DiskGfxVertex: xyz(3f), normal(3f), color(BGRA 4B), uv(2f), lmap(2f), tangent(3f), binormal(3f) = 68B
+                        draw_verts_bin.append(struct.pack(
+                            "<3f3f4B2f2f3f3f",
+                            vp[0], vp[1], vp[2],
+                            n_vec[0], n_vec[1], n_vec[2],
+                            b_c, g_c, r_c, a_c,
+                            u_tex, v_tex,
+                            lu, lv,
+                            t_vec[0], t_vec[1], t_vec[2],
+                            b_vec[0], b_vec[1], b_vec[2],
+                        ))
+                        soup_vert_cnt += 1
+                        total_verts += 1
+
+                        # Sample baked sun brightness for 3D web preview vertex shading
+                        if lid == LIGHTMAP_NONE:
+                            shade = 1.0
+                        else:
+                            sx_i = min(1023, max(0, int(lu * 1024)))
+                            sy_i = min(1023, max(0, int(lv * 1024)))
+                            shade = 0.42 + 0.58 * (shd_pages[lid][sy_i, sx_i] / 255.0)
+                        w_pos.extend([round(float(vp[0]), 1), round(float(vp[1]), 1), round(float(vp[2]), 1)])
+                        w_nrm.extend([round(float(n_vec[0]), 3), round(float(n_vec[1]), 3), round(float(n_vec[2]), 3)])
+                        w_uv.extend([round(float(u_tex), 4), round(float(v_tex), 4)])
+                        w_col.extend([round(shade, 3), round(shade * 0.98, 3), round(shade * 0.94, 3)])
+
+                    # Verify CCW winding: (v1 - v0) x (v2 - v0) . normal > 0
+                    p0 = np.array(f.verts[0], dtype=np.float64)
+                    p1 = np.array(f.verts[1], dtype=np.float64)
+                    p2 = np.array(f.verts[2], dtype=np.float64)
+                    winding = float(np.dot(np.cross(p1 - p0, p2 - p0), n_vec))
+                    if len(f.verts) == 4:
+                        tris = [(0, 1, 2), (0, 2, 3)] if winding >= 0 else [(0, 2, 1), (0, 3, 2)]
+                    else:
+                        tris = [(0, 1, 2)] if winding >= 0 else [(0, 2, 1)]
+
+                    for i0, i1, i2 in tris:
+                        draw_indices_bin.append(struct.pack("<3H", local_base + i0, local_base + i1, local_base + i2))
+                        w_idx.extend([local_base + i0, local_base + i1, local_base + i2])
+                        soup_idx_cnt += 3
+                        total_indices += 3
+
+                tri_soups_bin.append(struct.pack(
+                    "<HHIHHI",
+                    mid,
+                    lid,
+                    soup_first_vert,
+                    soup_vert_cnt,
+                    soup_idx_cnt,
+                    soup_first_idx,
+                ))
+                surf_bounds.append((s_min, s_max))
+                web_meshes.append({
+                    "material": mname,
+                    "unlit": (lid == LIGHTMAP_NONE),
+                    "pos": w_pos,
+                    "nrm": w_nrm,
+                    "uv": w_uv,
+                    "col": w_col,
+                    "idx": w_idx,
+                })
+
+        num_surfaces = len(tri_soups_bin)
+        lump_triangles = b"".join(tri_soups_bin)
+        lump_drawverts = b"".join(draw_verts_bin)
+        lump_drawindices = b"".join(draw_indices_bin)
+
+        # 4. Build Planes, Brushes, BrushSides (world brushes first, then submodels)
+        planes_list: list[tuple[float, float, float, float]] = []
+        plane_map: dict[tuple[int, int, int, int], int] = {}
+
+        def add_plane(nx: float, ny: float, nz: float, dist: float) -> int:
+            key = (int(round(nx * 10000)), int(round(ny * 10000)), int(round(nz * 10000)), int(round(dist * 100)))
+            if key not in plane_map:
+                plane_map[key] = len(planes_list)
+                planes_list.append((nx, ny, nz, dist))
+            return plane_map[key]
+
+        brushes_bin = []
+        brushsides_bin = []
+
+        all_world_mins = np.array([1e9, 1e9, 1e9], dtype=np.float32)
+        all_world_maxs = np.array([-1e9, -1e9, -1e9], dtype=np.float32)
+
+        def append_brush_record(b: ConvexBrush):
+            nonlocal all_world_mins, all_world_maxs
+            all_world_mins = np.minimum(all_world_mins, np.array(b.mins, dtype=np.float32))
+            all_world_maxs = np.maximum(all_world_maxs, np.array(b.maxs, dtype=np.float32))
+
+            # Pick primary material with non-zero contents
+            primary_mat = b.materials["pz"]
+            if infer_material_flags(primary_mat)[1] == 0:
+                primary_mat = "caulk"
+            num_sides = 6 + len(b.bevel_planes)
+            brushes_bin.append(struct.pack("<HH", num_sides, get_mat_id(primary_mat)))
+
+            # First 6 axial bounds: mins[0], maxs[0], mins[1], maxs[1], mins[2], maxs[2]
+            axial_seq = [
+                (b.mins[0], b.materials["nx"]),
+                (b.maxs[0], b.materials["px"]),
+                (b.mins[1], b.materials["ny"]),
+                (b.maxs[1], b.materials["py"]),
+                (b.mins[2], b.materials["nz"]),
+                (b.maxs[2], b.materials["pz"]),
+            ]
+            for bound_val, mname in axial_seq:
+                brushsides_bin.append(struct.pack("<fi", float(bound_val), get_mat_id(mname)))
+
+            for (pnx, pny, pnz), pdist, mname in b.bevel_planes:
+                pidx = add_plane(pnx, pny, pnz, pdist)
+                brushsides_bin.append(struct.pack("<ii", pidx, get_mat_id(mname)))
+
+        colliding_brushes = [wb for wb in self.world_brushes if not wb.non_colliding]
+        num_world_brushes = len(colliding_brushes)
+        for wb in colliding_brushes:
+            append_brush_record(wb)
+
+        submodel_brush_ranges = []
+        cur_brush_idx = num_world_brushes
+        for _, sbrushes in self.submodels:
+            first_b = cur_brush_idx
+            for sb in sbrushes:
+                append_brush_record(sb)
+                cur_brush_idx += 1
+            submodel_brush_ranges.append((first_b, len(sbrushes), sbrushes[0].mins, sbrushes[0].maxs))
+
+        # 5. Spatial BSP Tree (LUMP_NODES, LUMP_LEAFS, LUMP_LEAFBRUSHES, LUMP_LEAFSURFACES)
+        # Outer 6 skybox planes separate inside world (cellNum=0, cluster=0) from outside void (cellNum=-1, cluster=-1)
+        wx0, wy0, wz0 = float(all_world_mins[0]), float(all_world_mins[1]), float(all_world_mins[2])
+        wx1, wy1, wz1 = float(all_world_maxs[0]), float(all_world_maxs[1]), float(all_world_maxs[2])
+
+        nodes_list: list[tuple[int, int, int, tuple[int, int, int], tuple[int, int, int]]] = []
+        leafs_list: list[tuple[int, int, int, int, int, int, int, int, int]] = []
+        leafbrushes_list: list[int] = []
+        leafsurfaces_list: list[int] = []
+
+        # Leaf 0: outside void leaf (cluster=-1, cellNum=-1, 0 brushes)
+        leafs_list.append((-1, -1, 0, 0, 0, 0, -1, 0, 0))
+        OUTSIDE_LEAF_REF = -1  # -(0 + 1)
+
+        # Precompute world brush AABBs (only colliding brushes with non-zero solid/clip contents!)
+        wb_mins = np.array([b.mins for b in colliding_brushes], dtype=np.float32)
+        wb_maxs = np.array([b.maxs for b in colliding_brushes], dtype=np.float32)
+
+        # Build balanced 2D/3D spatial KD-tree inside [wx0..wx1, wy0..wy1, wz0..wz1]
+        def build_kd_r(bmin: np.ndarray, bmax: np.ndarray, brush_ids: list[int], surf_ids: list[int], depth: int) -> int:
+            span = bmax - bmin
+            # Split up to depth 6 (64 interior leaves)
+            if depth >= 6 or (len(brush_ids) <= 10 and depth >= 2):
+                first_lb = len(leafbrushes_list)
+                for bid in brush_ids:
+                    leafbrushes_list.append(bid)
+                first_ls = len(leafsurfaces_list)
+                for sid in surf_ids:
+                    leafsurfaces_list.append(sid)
+
+                leaf_idx = len(leafs_list)
+                leafs_list.append((0, 0, 0, 0, first_lb, len(brush_ids), 0, 0, 0))
+                return -(leaf_idx + 1)
+
+            if depth == 4 and span[2] > 256.0:
+                axis = 2
+                split_val = 96.0 if (bmin[2] < 96.0 < bmax[2]) else float(0.5 * (bmin[2] + bmax[2]))
+            else:
+                axis = 0 if span[0] >= span[1] else 1
+                split_val = float(0.5 * (bmin[axis] + bmax[axis]))
+
+            nrm = [0.0, 0.0, 0.0]
+            nrm[axis] = 1.0
+            pidx = add_plane(nrm[0], nrm[1], nrm[2], split_val)
+
+            node_idx = len(nodes_list)
+            nodes_list.append((pidx, 0, 0, (int(bmin[0]), int(bmin[1]), int(bmin[2])), (int(bmax[0]), int(bmax[1]), int(bmax[2]))))
+
+            f_min = bmin.copy(); f_min[axis] = split_val
+            k_max = bmax.copy(); k_max[axis] = split_val
+
+            eps = 0.25
+            f_brushes = [bid for bid in brush_ids if wb_maxs[bid, axis] >= split_val - eps]
+            k_brushes = [bid for bid in brush_ids if wb_mins[bid, axis] <= split_val + eps]
+
+            f_surfs = [sid for sid in surf_ids if surf_bounds[sid][1][axis] >= split_val - eps]
+            k_surfs = [sid for sid in surf_ids if surf_bounds[sid][0][axis] <= split_val + eps]
+
+            front_ref = build_kd_r(f_min, bmax, f_brushes, f_surfs, depth + 1)
+            back_ref  = build_kd_r(bmin, k_max, k_brushes, k_surfs, depth + 1)
+
+            nodes_list[node_idx] = (pidx, front_ref, back_ref, (int(bmin[0]), int(bmin[1]), int(bmin[2])), (int(bmax[0]), int(bmax[1]), int(bmax[2])))
+            return node_idx
+
+        ib_mins = (int(wx0), int(wy0), int(wz0))
+        ib_maxs = (int(wx1), int(wy1), int(wz1))
+
+        p_xmin = add_plane(1.0, 0.0, 0.0, wx0)
+        p_xmax = add_plane(1.0, 0.0, 0.0, wx1)
+        p_ymin = add_plane(0.0, 1.0, 0.0, wy0)
+        p_ymax = add_plane(0.0, 1.0, 0.0, wy1)
+        p_zmin = add_plane(0.0, 0.0, 1.0, wz0)
+        p_zmax = add_plane(0.0, 0.0, 1.0, wz1)
+
+        for _ in range(6):
+            nodes_list.append((0, 0, 0, ib_mins, ib_maxs))
+
+        all_wb_ids = [
+            i for i, b in enumerate(colliding_brushes)
+            if (infer_material_flags(b.materials["pz"])[1] & ~(0x20000000 | 0x00000004)) != 0
+        ]
+        all_surf_ids = list(range(num_surfaces))
+        interior_root = build_kd_r(all_world_mins.copy(), all_world_maxs.copy(), all_wb_ids, all_surf_ids, 0)
+
+        nodes_list[0] = (p_xmin, 1, OUTSIDE_LEAF_REF, ib_mins, ib_maxs)
+        nodes_list[1] = (p_xmax, OUTSIDE_LEAF_REF, 2, ib_mins, ib_maxs)
+        nodes_list[2] = (p_ymin, 3, OUTSIDE_LEAF_REF, ib_mins, ib_maxs)
+        nodes_list[3] = (p_ymax, OUTSIDE_LEAF_REF, 4, ib_mins, ib_maxs)
+        nodes_list[4] = (p_zmin, 5, OUTSIDE_LEAF_REF, ib_mins, ib_maxs)
+        nodes_list[5] = (p_zmax, OUTSIDE_LEAF_REF, interior_root, ib_mins, ib_maxs)
+
+        lump_planes = b"".join(struct.pack("<4f", nx, ny, nz, d) for nx, ny, nz, d in planes_list)
+        lump_brushes = b"".join(brushes_bin)
+        lump_brushsides = b"".join(brushsides_bin)
+        lump_nodes = b"".join(
+            struct.pack("<iii3i3i", p, c0, c1, mn[0], mn[1], mn[2], mx[0], mx[1], mx[2])
+            for p, c0, c1, mn, mx in nodes_list
+        )
+        lump_leafs = b"".join(struct.pack("<9i", *lf) for lf in leafs_list)
+        lump_leafbrushes = b"".join(struct.pack("<I", lb) for lb in leafbrushes_list)
+        lump_leafsurfaces = b"".join(struct.pack("<i", ls) for ls in leafsurfaces_list)
+
+        # 6. Client Renderer Culling & Cell Lumps (LUMP_CULLGROUPS, CULLGROUPINDICES, AABBTREES, CELLS)
+        cullgroups_bin = []
+        cullgroup_indices_bin = []
+        for sid, (smin, smax) in enumerate(surf_bounds):
+            cullgroups_bin.append(struct.pack("<3f3fii", smin[0], smin[1], smin[2], smax[0], smax[1], smax[2], sid, 1))
+            cullgroup_indices_bin.append(struct.pack("<i", sid))
+
+        lump_cullgroups = b"".join(cullgroups_bin)
+        lump_cullgroupindices = b"".join(cullgroup_indices_bin)
+        # Single root DiskGfxAabbTree covering all world surfaces (childCount = 0)
+        lump_aabbtrees = struct.pack("<iii", 0, num_surfaces, 0)
+        # Single DiskGfxCell_Version14 (52 bytes) covering world bounds
+        lump_cells = struct.pack(
+            "<3f3fiiiiiii",
+            wx0, wy0, wz0,
+            wx1, wy1, wz1,
+            0,                   # aabbTreeIndex
+            0, 0,                # firstPortal, portalCount
+            0, num_surfaces,     # firstCullGroup, cullGroupCount
+            0, 0,                # firstOccluder, occluderCount
+        )
+        assert len(lump_cells) == 52
+
+        # 7. Sentinel Collision Mesh Lumps (1 bedrock triangle below map, unreferenced since leaf collAabbCount=0)
+        lump_coll_verts = (
+            struct.pack("<i3f", 0, -64.0, -64.0, -500.0)
+            + struct.pack("<i3f", 0,  64.0, -64.0, -500.0)
+            + struct.pack("<i3f", 0,   0.0,  64.0, -500.0)
+        )
+        lump_coll_edges = b"".join(
+            struct.pack("<i3f9ff", 0, 0.0, 0.0, -500.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 64.0)
+            for _ in range(3)
+        )
+        lump_coll_tris = struct.pack(
+            "<4f4f4f3I3I",
+            0.0, 0.0, 1.0, -500.0,
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0, 1, 2,
+            0, 1, 2,
+        )
+        lump_coll_borders = struct.pack("<3f4f", 1.0, 0.0, 0.0, -500.0, 0.0, 0.0, 64.0)
+        lump_coll_parts = struct.pack("<HBBIi", 0, 1, 0, 0, 0)
+        lump_coll_aabbs = struct.pack("<3f3fHHi", 0.0, 0.0, -500.0, 64.0, 64.0, 4.0, 0, 0, 0)
+
+        # 8. LUMP_MODELS (World *0 + Trigger Submodels *1..*N)
+        models_bin = [
+            struct.pack(
+                "<3f3fIIIIII",
+                wx0, wy0, wz0,
+                wx1, wy1, wz1,
+                0, num_surfaces,  # firstTriangle/Surface
+                0, 0,             # terrain AABB
+                0, num_world_brushes,
+            )
+        ]
+        for first_b, cnt_b, smn, smx in submodel_brush_ranges:
+            models_bin.append(struct.pack(
+                "<3f3fIIIIII",
+                smn[0], smn[1], smn[2],
+                smx[0], smx[1], smx[2],
+                0, 0,
+                0, 0,
+                first_b, cnt_b,
+            ))
+        lump_models = b"".join(models_bin)
+
+        # 9. LUMP_VISIBILITY (1 cluster -> 4 bytes numClusters=1, 4 bytes clusterBytes=4, 4 bytes 0xFFFFFFFF)
+        lump_vis = struct.pack("<iiI", 1, 4, 0xFFFFFFFF)
+
+        # 10. LUMP_ENTITIES (Null-terminated text lump)
+        ent_blocks = []
+        ws_lines = [
+            "{",
+            '"classname" "worldspawn"',
+            '"ambient" "0.28"',
+            '"_color" "0.96 0.95 0.90"',
+            '"sunlight" "1.55"',
+            '"sundiffusecolor" "0.96 0.94 0.88"',
+            '"diffusefraction" "0.32"',
+            '"suncolor" "1.00 0.95 0.84"',
+            '"sundirection" "-53 118 0"',
+            "}",
+        ]
+        ent_blocks.append("\n".join(ws_lines))
+
+        for sm_i, (skv, _) in enumerate(self.submodels, start=1):
+            bl = ["{"]
+            if "classname" in skv:
+                bl.append(f'"classname" "{skv["classname"]}"')
+            for k, v in skv.items():
+                if k != "classname":
+                    bl.append(f'"{k}" "{v}"')
+            bl.append(f'"model" "*{sm_i}"')
+            bl.append("}")
+            ent_blocks.append("\n".join(bl))
+
+        for ekv in self.entities:
+            bl = ["{"]
+            if "classname" in ekv:
+                bl.append(f'"classname" "{ekv["classname"]}"')
+            for k, v in ekv.items():
+                if k != "classname":
+                    bl.append(f'"{k}" "{v}"')
+            bl.append("}")
+            ent_blocks.append("\n".join(bl))
+
+        lump_entities = ("\n".join(ent_blocks) + "\n\x00").encode("ascii")
+
+        # Assemble all 39 lumps in canonical order
+        lumps_map = {
+            LUMP_MATERIALS:           lump_materials,
+            LUMP_LIGHTBYTES:          lump_lightbytes,
+            LUMP_LIGHTGRIDENTRIES:    b"",
+            LUMP_LIGHTGRIDCOLORS:     b"",
+            LUMP_PLANES:              lump_planes,
+            LUMP_BRUSHSIDES:          lump_brushsides,
+            LUMP_BRUSHES:             lump_brushes,
+            LUMP_TRIANGLES:           lump_triangles,
+            LUMP_DRAWVERTS:           lump_drawverts,
+            LUMP_DRAWINDICES:         lump_drawindices,
+            LUMP_CULLGROUPS:          lump_cullgroups,
+            LUMP_CULLGROUPINDICES:    lump_cullgroupindices,
+            LUMP_PORTALVERTS:         b"",
+            LUMP_AABBTREES:           lump_aabbtrees,
+            LUMP_CELLS:               lump_cells,
+            LUMP_PORTALS:             b"",
+            LUMP_NODES:               lump_nodes,
+            LUMP_LEAFS:               lump_leafs,
+            LUMP_LEAFBRUSHES:         lump_leafbrushes,
+            LUMP_LEAFSURFACES:        lump_leafsurfaces,
+            LUMP_COLLISIONVERTS:      lump_coll_verts,
+            LUMP_COLLISIONEDGES:      lump_coll_edges,
+            LUMP_COLLISIONTRIS:       lump_coll_tris,
+            LUMP_COLLISIONBORDERS:    lump_coll_borders,
+            LUMP_COLLISIONPARTITIONS: lump_coll_parts,
+            LUMP_COLLISIONAABBS:      lump_coll_aabbs,
+            LUMP_MODELS:              lump_models,
+            LUMP_VISIBILITY:          lump_vis,
+            LUMP_ENTITIES:            lump_entities,
+        }
+
+        header_size = 8 + LUMP_COUNT * 8  # 320 bytes
+        cur_ofs = header_size
+        lump_dir = []
+        payload_chunks = []
+
+        for l_idx in range(LUMP_COUNT):
+            data = lumps_map.get(l_idx, b"")
+            if not data:
+                lump_dir.append(struct.pack("<II", 0, 0))
+            else:
+                # CoD2 lump_t: { uint32 filelen; uint32 fileofs; }
+                lump_dir.append(struct.pack("<II", len(data), cur_ofs))
+                payload_chunks.append(data)
+                cur_ofs += len(data)
+                pad = (4 - (cur_ofs % 4)) % 4
+                if pad:
+                    payload_chunks.append(b"\x00" * pad)
+                    cur_ofs += pad
+
+        bsp_blob = struct.pack("<4sI", IBSP_MAGIC, IBSP_VERSION_COD2) + b"".join(lump_dir) + b"".join(payload_chunks)
+        with open(out_bsp_path, "wb") as f:
+            f.write(bsp_blob)
+
+        total_structural = sum(1 for b in self.world_brushes if not b.is_detail)
+        total_detail = sum(1 for b in self.world_brushes if b.is_detail)
+        sector_stats: dict[int, dict[str, int]] = {}
+        for b in self.world_brushes:
+            st = sector_stats.setdefault(b.sector_id, {"structural": 0, "detail": 0, "total": 0})
+            st["total"] += 1
+            if b.is_detail:
+                st["detail"] += 1
+            else:
+                st["structural"] += 1
+
+        if out_web_json_path:
+            os.makedirs(os.path.dirname(out_web_json_path), exist_ok=True)
+            with open(out_web_json_path, "w", encoding="utf-8") as wf:
+                json.dump({
+                    "map": self.map_name,
+                    "stats": {
+                        "materials": len(mat_to_idx),
+                        "map_brushes": len(self.world_brushes),
+                        "structural_brushes": total_structural,
+                        "detail_brushes": total_detail,
+                        "brushes": len(brushes_bin),
+                        "surfaces": num_surfaces,
+                        "vertices": total_verts,
+                        "triangles": total_indices // 3,
+                        "entities": len(self.entities) + len(self.submodels) + 1,
+                        "bsp_bytes": len(bsp_blob),
+                    },
+                    "meshes": web_meshes,
+                    "entities": self.entities,
+                }, wf)
+
+        return {
+            "bsp_bytes": len(bsp_blob),
+            "materials": len(mat_to_idx),
+            "map_brushes": len(self.world_brushes),
+            "structural_brushes": total_structural,
+            "detail_brushes": total_detail,
+            "sector_stats": sector_stats,
+            "world_brushes": num_world_brushes,
+            "submodels": len(self.submodels),
+            "surfaces": num_surfaces,
+            "vertices": total_verts,
+            "triangles": total_indices // 3,
+            "nodes": len(nodes_list),
+            "leafs": len(leafs_list),
+            "entities": len(self.entities) + len(self.submodels) + 1,
+        }

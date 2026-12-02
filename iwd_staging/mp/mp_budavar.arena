@@ -1,0 +1,5 @@
+{
+	map			"mp_budavar"
+	longname	"Budai Var & Halaszbastya"
+	gametype	"dm tdm sd ctf hq"
+}
