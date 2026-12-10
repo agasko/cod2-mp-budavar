@@ -110,8 +110,8 @@ def _add_palace_banner_x(m: CoD2MapBuilder, face_dir: str, x_wall: float, y_cent
         xp0, xp1 = x_wall + 2.0, x_wall + 5.0
         xd = x_wall + 2.5
         v_br = ("px", "ny", "py", "nz", "pz")
-    m.add_detail_box(xb0, y_center - half_w - 4.0, z_top, xb1, y_center - half_w, z_top + 4.0, "v_ironfence01", visible_faces=v_br, tex_scale=16.0, collide=False)
-    m.add_detail_box(xb0, y_center + half_w, z_top, xb1, y_center + half_w + 4.0, z_top + 4.0, "v_ironfence01", visible_faces=v_br, tex_scale=16.0, collide=False)
+    m.add_detail_box(xb0, y_center - half_w - 4.0, z_top, xb1, y_center - half_w, z_top + 4.0, "duhoc_metal_bunkertrim", visible_faces=v_br, tex_scale=16.0, collide=False)
+    m.add_detail_box(xb0, y_center + half_w, z_top, xb1, y_center + half_w + 4.0, z_top + 4.0, "duhoc_metal_bunkertrim", visible_faces=v_br, tex_scale=16.0, collide=False)
     m.add_detail_box(xp0, y_center - half_w - 8.0, z_top + 1.0, xp1, y_center + half_w + 8.0, z_top + 3.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
     m.add_decal_panel(face_dir, xd, y_center - half_w, y_center + half_w, z_bot, z_top + 1.0, "budavar_banner_axis")
 
@@ -177,7 +177,7 @@ def build_sector_5_palota_hunyadi(m: CoD2MapBuilder):
     FL_INT = "mtl_caen_floor_int_stone_01"
     CEIL   = "mtl_caen_ceiling_02"
     WOOD   = "duhoc_wood_beam1"
-    IRON   = "v_ironfence01"
+    IRON   = "duhoc_metal_bunkertrim"
     BRONZE = "mtl_caen_roof_slatebluegray_01"
     ST_IT  = "mtl_caen_stair_run_int_01"
     ST_IR  = "mtl_caen_stair_rise_int_01"

@@ -75,7 +75,7 @@ def build_sector_6_kazamata(m: CoD2MapBuilder):
     ASHLAR = "budavar_palota_ashlar"
     TRIM   = "mtl_caen_trim_ext_church_01"
     WOOD   = "duhoc_wood_beam1"
-    IRON   = "v_ironfence01"
+    IRON   = "duhoc_metal_bunkertrim"
     ST_IT  = "mtl_caen_stair_run_int_01"
     ST_IR  = "mtl_caen_stair_rise_int_01"
 

@@ -400,8 +400,8 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     m.add_decal_panel("ny", 558.5, -688.0, -616.0, 76.0, 156.0, "budavar_poster_legoltalom")
 
     # Framed District I Enamel Street Sign ("I. SZENTHÁROMSÁG TÉR") on South-East Church Corner [X=-368..-324, Y=560]
-    m.add_detail_box(-370.0, 557.5, 118.0, -322.0, 560.0, 120.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(-370.0, 557.5, 144.0, -322.0, 560.0, 146.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(-370.0, 557.5, 118.0, -322.0, 560.0, 120.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(-370.0, 557.5, 144.0, -322.0, 560.0, 146.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=16.0, collide=False)
     m.add_decal_panel("ny", 558.5, -368.0, -324.0, 120.0, 144.0, "budavar_sign_utcatabla", (0.02, 0.03, 0.98, 0.31))
 
     # =========================================================================
@@ -527,6 +527,6 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     m.add_detail_box(-984.0, 568.0, 544.0, -804.0, 748.0, 558.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
     m.add_conical_roof(-894.0, 658.0, 558.0, 764.0, 102.0, 8, STONE, tex_scale=96.0)
     # Split Gothic Cross Finial (Zero Z-Fight!)
-    m.add_detail_box(-896.0, 656.0, 760.0, -892.0, 660.0, 792.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(-906.0, 656.0, 776.0, -896.0, 660.0, 779.0, "v_ironfence01", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(-892.0, 656.0, 776.0, -882.0, 660.0, 779.0, "v_ironfence01", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(-896.0, 656.0, 760.0, -892.0, 660.0, 792.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(-906.0, 656.0, 776.0, -896.0, 660.0, 779.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(-892.0, 656.0, 776.0, -882.0, 660.0, 779.0, "duhoc_metal_bunkertrim", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)

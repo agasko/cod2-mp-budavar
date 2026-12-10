@@ -409,8 +409,8 @@ def _add_banner_with_3d_bracket_x(
         v_br = ("px", "ny", "py", "nz", "pz")
 
     # Left & right iron wall-corbel brackets
-    m.add_detail_box(xb0, y_center - half_w - 4.0, z_top, xb1, y_center - half_w, z_top + 4.0, "v_ironfence01", visible_faces=v_br, tex_scale=16.0, collide=False)
-    m.add_detail_box(xb0, y_center + half_w, z_top, xb1, y_center + half_w + 4.0, z_top + 4.0, "v_ironfence01", visible_faces=v_br, tex_scale=16.0, collide=False)
+    m.add_detail_box(xb0, y_center - half_w - 4.0, z_top, xb1, y_center - half_w, z_top + 4.0, "duhoc_metal_bunkertrim", visible_faces=v_br, tex_scale=16.0, collide=False)
+    m.add_detail_box(xb0, y_center + half_w, z_top, xb1, y_center + half_w + 4.0, z_top + 4.0, "duhoc_metal_bunkertrim", visible_faces=v_br, tex_scale=16.0, collide=False)
     # Horizontal wooden crossbar + finial knobs
     m.add_detail_box(xp0, y_center - half_w - 8.0, z_top + 1.0, xp1, y_center + half_w + 8.0, z_top + 3.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
     # Thin cloth backing brush + crisp banner face
@@ -866,11 +866,11 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
 
     # Spire Peak Stone Boss & Wrought-Iron Árpád Apostolic Cross Finial [Z=552..588] (arms split outside X[766..770] -> Zero Z-Fight!)
     m.add_detail_box(760.0, 1192.0, 550.0, 776.0, 1208.0, 562.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(766.0, 1198.0, 562.0, 770.0, 1202.0, 588.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(758.0, 1198.0, 572.0, 766.0, 1202.0, 575.0, "v_ironfence01", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(770.0, 1198.0, 572.0, 778.0, 1202.0, 575.0, "v_ironfence01", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(761.0, 1198.0, 580.0, 766.0, 1202.0, 583.0, "v_ironfence01", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(770.0, 1198.0, 580.0, 775.0, 1202.0, 583.0, "v_ironfence01", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(766.0, 1198.0, 562.0, 770.0, 1202.0, 588.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(758.0, 1198.0, 572.0, 766.0, 1202.0, 575.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(770.0, 1198.0, 572.0, 778.0, 1202.0, 575.0, "duhoc_metal_bunkertrim", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(761.0, 1198.0, 580.0, 766.0, 1202.0, 583.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(770.0, 1198.0, 580.0, 775.0, 1202.0, 583.0, "duhoc_metal_bunkertrim", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
 
     # =========================================================================
     # 5. NORTHERN BASTION RAMPART CURTAIN WALL & WESTERN CONICAL TURRET
@@ -893,7 +893,7 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     for tcx in range(80, 188, 20):
         m.add_detail_box(float(tcx), 1263.0, 188.0, float(tcx + 8), 1268.0, 196.0, STONE, visible_faces=("nx", "px", "ny", "nz"), tex_scale=16.0, collide=False)
     m.add_conical_roof(132.0, 1306.0, 212.0, 376.0, 88.0, 10, BRONZE, tex_scale=96.0)
-    m.add_detail_box(130.0, 1304.0, 374.0, 134.0, 1308.0, 396.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(130.0, 1304.0, 374.0, 134.0, 1308.0, 396.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
 
     # Northern Bastion Curtain Wall West of Turret [X=-284..80, Y=1308..1344, Z=64..168] & East of Turret [X=184..576, Y=1308..1344, Z=64..168]
     # Punctured with arched lookout embrasures (sill at Z=106 -> 42u crouch cover looking North toward Margaret Bridge!)

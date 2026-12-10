@@ -86,7 +86,7 @@ def _add_wrought_iron_fence_wing_x(
     ASHLAR = "budavar_palota_ashlar"
     STONE  = "budavar_soskut_stone"
     TRIM   = "mtl_caen_trim_ext_church_01"
-    IRON   = "v_ironfence01"
+    IRON   = "duhoc_metal_bunkertrim"
 
     # 1. Structural 44u Dwarf Ashlar Wall [Z=z_floor..z_floor+plinth_h-4] + overhanging molded coping [plinth_h-4..plinth_h]
     z_cap0 = z_floor + plinth_h - 4.0
@@ -142,7 +142,7 @@ def build_sector_4_rampart_habsburg(m: CoD2MapBuilder):
     FLOOR  = "mtl_caen_floor_ext_01"
     ST_TOP = "mtl_caen_stair_run_ext_01"
     ST_RIS = "mtl_caen_stair_rise_ext_01"
-    IRON   = "v_ironfence01"
+    IRON   = "duhoc_metal_bunkertrim"
     BRONZE = "mtl_caen_roof_slatebluegray_01"
     WOOD   = "duhoc_wood_beam1"
 

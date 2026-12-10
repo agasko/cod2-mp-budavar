@@ -182,23 +182,40 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
             errors.append(f"IWI MIP CHAIN SIZE MISMATCH in {iwi_fn}: actual={len(ib)} vs expected={exp_total}")
         iwi_summary.append(f"{iwi_fn}({w}x{h})")
 
-    # Verify BSP DiskGfxVertex UVs, lightmap coords, normals & non-degenerate triangles
+    if "v_ironfence01" in used_mats:
+        errors.append("ALPHA-CUTOUT BUG: 'v_ironfence01' used on solid 3D bars (replace with opaque 'duhoc_metal_bunkertrim')!")
+
+    # Verify BSP DiskGfxVertex UVs, lightmap coords, normals, tangent/binormal, 100% CW winding & LightGrid
     bsp = open(BSP_PATH, "rb").read()
-    v_len, v_ofs = struct.unpack_from("<II", bsp, 8 + 8 * 8)  # LUMP_DRAWVERTS = 8
-    i_len, i_ofs = struct.unpack_from("<II", bsp, 8 + 9 * 8)  # LUMP_DRAWINDICES = 9
-    s_len, s_ofs = struct.unpack_from("<II", bsp, 8 + 7 * 8)  # LUMP_TRIANGLES = 7
+    m_len, m_ofs   = struct.unpack_from("<II", bsp, 8 + 0 * 8)  # LUMP_MATERIALS = 0
+    lg_len, lg_ofs = struct.unpack_from("<II", bsp, 8 + 2 * 8)  # LUMP_LIGHTGRIDENTRIES = 2
+    lc_len, lc_ofs = struct.unpack_from("<II", bsp, 8 + 3 * 8)  # LUMP_LIGHTGRIDCOLORS = 3
+    v_len, v_ofs   = struct.unpack_from("<II", bsp, 8 + 8 * 8)  # LUMP_DRAWVERTS = 8
+    i_len, i_ofs   = struct.unpack_from("<II", bsp, 8 + 9 * 8)  # LUMP_DRAWINDICES = 9
+    s_len, s_ofs   = struct.unpack_from("<II", bsp, 8 + 7 * 8)  # LUMP_TRIANGLES = 7
+    n_mats = m_len // 72
+    bsp_mat_names = []
+    for mi in range(n_mats):
+        raw_nm = bsp[m_ofs + mi * 72:m_ofs + mi * 72 + 64]
+        bsp_mat_names.append(raw_nm.split(b"\x00", 1)[0].decode("ascii", errors="replace"))
+
     n_verts = v_len // 68
     n_soups = s_len // 16
 
     bad_uv = 0
     bad_lmap = 0
     bad_nrm = 0
+    bad_tb = 0
     verts_xyz = []
+    verts_nrm = []
     for vi in range(n_verts):
         vals = struct.unpack_from("<3f3f4B2f2f3f3f", bsp, v_ofs + vi * 68)
         verts_xyz.append((vals[0], vals[1], vals[2]))
         nx, ny, nz = vals[3], vals[4], vals[5]
+        verts_nrm.append((nx, ny, nz))
         u, v, lu, lv = vals[10], vals[11], vals[12], vals[13]
+        tx, ty, tz = vals[14], vals[15], vals[16]
+        bx, by, bz = vals[17], vals[18], vals[19]
         if not (math.isfinite(u) and math.isfinite(v) and abs(u) < 512.0 and abs(v) < 512.0):
             bad_uv += 1
         if not (math.isfinite(lu) and math.isfinite(lv) and 0.0 <= lu <= 1.0 and 0.0 <= lv <= 1.0):
@@ -206,15 +223,28 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
         nlen = math.sqrt(nx * nx + ny * ny + nz * nz)
         if abs(nlen - 1.0) > 0.02:
             bad_nrm += 1
+        tlen = math.sqrt(tx * tx + ty * ty + tz * tz)
+        blen = math.sqrt(bx * bx + by * by + bz * bz)
+        if abs(tlen - 1.0) > 0.03 or abs(blen - 1.0) > 0.03 or abs(tx * nx + ty * ny + tz * nz) > 0.05 or abs(bx * nx + by * ny + bz * nz) > 0.05:
+            bad_tb += 1
 
     degen_tris = 0
+    ccw_tris = 0
+    bad_lmap_none = 0
+    bad_short_idx = 0
     for si in range(n_soups):
         mid, lid, fv, vc, ic, fi = struct.unpack_from("<HHIHHI", bsp, s_ofs + si * 16)
+        mname = bsp_mat_names[mid] if mid < len(bsp_mat_names) else ""
+        if lid == 31 and not (mname.startswith("sky_") or mname.startswith("water_")):
+            bad_lmap_none += 1
+        if ic > 32767:
+            bad_short_idx += 1
         for ti in range(0, ic, 3):
             i0, i1, i2 = struct.unpack_from("<3H", bsp, i_ofs + (fi + ti) * 2)
             p0 = verts_xyz[fv + i0]
             p1 = verts_xyz[fv + i1]
             p2 = verts_xyz[fv + i2]
+            n0 = verts_nrm[fv + i0]
             e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
             e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
             cx = e1[1] * e2[2] - e1[2] * e2[1]
@@ -222,6 +252,35 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
             cz = e1[0] * e2[1] - e1[1] * e2[0]
             if (cx * cx + cy * cy + cz * cz) < 1e-4:
                 degen_tris += 1
+            elif (cx * n0[0] + cy * n0[1] + cz * n0[2]) >= 0.0:
+                ccw_tris += 1
+
+    # Verify LightGrid (Lump 2 & Lump 3)
+    n_lg_entries = lg_len // 8
+    n_lg_colors = lc_len // 24
+    if n_lg_entries == 0 or n_lg_colors == 0 or (lg_len % 8) != 0 or (lc_len % 24) != 0:
+        errors.append(f"INVALID LIGHTGRID: entries={n_lg_entries} (len={lg_len}), colors={n_lg_colors} (len={lc_len})")
+    else:
+        prev_sort = -1
+        lg_unsorted = 0
+        lg_bad_col = 0
+        lg_bad_bit1 = 0
+        for ei in range(n_lg_entries):
+            k_val, low_val, _, col_val = struct.unpack_from("<IBBH", bsp, lg_ofs + ei * 8)
+            if low_val & 2:
+                lg_bad_bit1 += 1
+            if col_val >= n_lg_colors:
+                lg_bad_col += 1
+            sort_k = (k_val << 8) | (low_val & 0xFE)
+            if sort_k <= prev_sort:
+                lg_unsorted += 1
+            prev_sort = sort_k
+        if lg_unsorted:
+            errors.append(f"LIGHTGRID NOT STRICTLY SORTED: {lg_unsorted} out-of-order entries!")
+        if lg_bad_col:
+            errors.append(f"LIGHTGRID COLOR INDEX OUT OF BOUNDS: {lg_bad_col} entries!")
+        if lg_bad_bit1:
+            errors.append(f"LIGHTGRID BIT 1 NON-ZERO: {lg_bad_bit1} entries!")
 
     if bad_uv:
         errors.append(f"VERTEX UV DEFECTS: {bad_uv} vertices have extreme/NaN texCoords")
@@ -229,8 +288,16 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
         errors.append(f"LIGHTMAP UV DEFECTS: {bad_lmap} vertices outside [0,1]")
     if bad_nrm:
         errors.append(f"NORMAL VECTOR DEFECTS: {bad_nrm} vertices non-unit length")
+    if bad_tb:
+        errors.append(f"TANGENT/BINORMAL DEFECTS: {bad_tb} vertices non-unit or non-orthogonal to normal")
     if degen_tris:
         errors.append(f"DEGENERATE TRIANGLES: {degen_tris} zero-area triangles in LUMP_DRAWINDICES")
+    if ccw_tris:
+        errors.append(f"REVERSED WINDING BUG: {ccw_tris} CCW triangles in LUMP_DRAWINDICES (CoD2 1.3 requires 100% CW!)")
+    if bad_lmap_none:
+        errors.append(f"LIGHTMAP_NONE ON PHONG_REPLACE: {bad_lmap_none} non-sky/non-water surfaces use lid=31!")
+    if bad_short_idx:
+        errors.append(f"SIGNED SHORT OVERFLOW: {bad_short_idx} surfaces have indexCount > 32767!")
 
     return errors, {
         "used_materials": len(used_mats),
@@ -238,6 +305,9 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
         "custom_iwis": len(custom_iwis),
         "verified_vertices": n_verts,
         "degen_tris": degen_tris,
+        "ccw_tris": ccw_tris,
+        "lightgrid_entries": n_lg_entries,
+        "lightgrid_colors": n_lg_colors,
     }
 
 

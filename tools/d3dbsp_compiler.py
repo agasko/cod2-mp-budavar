@@ -54,7 +54,7 @@ LUMP_VISIBILITY          = 36
 LUMP_ENTITIES            = 37
 LUMP_PATHCONNECTIONS     = 38
 
-# Material surface & content flags (CoD2)
+# Material surface & content flags (CoD2 1.3 infoParms — verified against cod2-materials.md §11)
 MATERIAL_FLAGS_DB = {
     # Tool & Sky materials
     "caulk":              (0x00000080, 0x00000001),  # noDraw, solid
@@ -66,24 +66,24 @@ MATERIAL_FLAGS_DB = {
     "trigger":            (0x00000080, 0x40000000),  # trigger contents
     "sky_toujane":        (0x00000004, 0x00000800),  # sky
     "sky_rhinecrossing":  (0x00000004, 0x00000800),
-    "water_duhoc":        (0x01400000, 0x00000020),  # water
+    "water_duhoc":        (20 << 20,   0x00000020),  # water (20<<20)
 
-    # Custom Budapest vistas & decals
-    "budavar_vista_east":        (0x00020000, 0x00000001),
-    "budavar_vista_north":       (0x00020000, 0x00000001),
-    "budavar_vista_south":       (0x00020000, 0x00000001),
-    "budavar_vista_west":        (0x00020000, 0x00000001),
-    "budavar_soskut_stone":      (0x01200000, 0x00000001),  # rock
-    "budavar_zsolnay_tiles":     (0x00300000, 0x00000001),  # brick/tile
-    "budavar_matyas_fresco":     (0x01100000, 0x00000001),  # plaster
-    "budavar_st_stephen_panel":  (0x01500000, 0x00000001),  # wood
-    "budavar_palota_ashlar":     (0x01200000, 0x00000001),  # rock
-    "budavar_buda_cobble":       (0x00100000, 0x00000001),  # stone road
-    "budavar_poster_legoltalom": (0x01000000, 0x00000001),  # paper
-    "budavar_poster_tungsram":   (0x01000000, 0x00000001),
-    "budavar_poster_stuhmer":    (0x01000000, 0x00000001),
-    "budavar_sign_utcatabla":    (0x00e00000, 0x00000001),  # enamel metal
-    "budavar_banner_axis":       (0x00500000, 0x00000001),  # cloth
+    # Custom Budapest vistas & decals (surfaceFlags match binary materials/ files 1:1)
+    "budavar_vista_east":        (0x00000000, 0x00000001),
+    "budavar_vista_north":       (0x00000000, 0x00000001),
+    "budavar_vista_south":       (0x00000000, 0x00000001),
+    "budavar_vista_west":        (0x00000000, 0x00000001),
+    "budavar_soskut_stone":      (17 << 20,   0x00000001),  # rock
+    "budavar_zsolnay_tiles":     ( 2 << 20,   0x00000001),  # brick/tile
+    "budavar_matyas_fresco":     (16 << 20,   0x00000001),  # plaster
+    "budavar_st_stephen_panel":  (21 << 20,   0x00000001),  # wood
+    "budavar_palota_ashlar":     (17 << 20,   0x00000001),  # rock
+    "budavar_buda_cobble":       (22 << 20,   0x00000001),  # asphalt/cobble road
+    "budavar_poster_legoltalom": (15 << 20,   0x00000001),  # paper
+    "budavar_poster_tungsram":   (15 << 20,   0x00000001),  # paper
+    "budavar_poster_stuhmer":    (15 << 20,   0x00000001),  # paper
+    "budavar_sign_utcatabla":    (13 << 20,   0x00000001),  # enamel metal
+    "budavar_banner_axis":       ( 4 << 20,   0x00000001),  # cloth
 }
 
 
@@ -92,23 +92,25 @@ def infer_material_flags(name: str) -> tuple[int, int]:
         return MATERIAL_FLAGS_DB[name]
     nl = name.lower()
     if "wood" in nl:
-        return (0x01500000, 0x00000001)
+        return (21 << 20, 0x00000001)  # wood
     if "brick" in nl or "rooftile" in nl or "clay" in nl:
-        return (0x00300000, 0x00000001)
+        return (2 << 20, 0x00000001)   # brick
     if "plaster" in nl or "wallpaper" in nl:
-        return (0x01100000, 0x00000001)
-    if "carpet" in nl or "velvet" in nl or "cloth" in nl:
-        return (0x00400000, 0x00000001)
+        return (16 << 20, 0x00000001)  # plaster
+    if "carpet" in nl or "velvet" in nl:
+        return (3 << 20, 0x00000001)   # carpet
+    if "cloth" in nl or "banner" in nl:
+        return (4 << 20, 0x00000001)   # cloth
     if "glass" in nl or "stainglass" in nl:
-        return (0x00a00000, 0x00000001)
+        return (9 << 20, 0x00000001)   # glass (opaque)
     if "iron" in nl or "metal" in nl:
-        return (0x00e00000, 0x00000001)
+        return (13 << 20, 0x00000001)  # metal
     if "cobble" in nl or "asphalt" in nl or "sidewalk" in nl:
-        return (0x00100000, 0x00000001)
+        return (22 << 20, 0x00000001)  # asphalt
     if "grass" in nl:
-        return (0x00b00000, 0x00000001)
-    # Default stone/concrete
-    return (0x01200000, 0x00000001)
+        return (10 << 20, 0x00000001)  # grass
+    # Default stone/rock
+    return (17 << 20, 0x00000001)
 
 
 @dataclass
@@ -588,10 +590,47 @@ class CoD2MapBuilder:
         b /= (np.linalg.norm(b) + 1e-9)
         return n, t, b
 
+    @staticmethod
+    def _face_tangent_binormal(
+        verts: list[tuple[float, float, float]],
+        uvs: list[tuple[float, float]],
+        n_vec: np.ndarray,
+        fallback_t: np.ndarray,
+        fallback_b: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Computes exact per-face tangent (dP/du) and binormal (dP/dv) matching CoD2 IBSP v4 §9.4:
+        both unit-length and orthogonal to vertex normal (fixes inverted Y normal-map lighting in DX9).
+        """
+        p0 = np.array(verts[0], dtype=np.float64)
+        p1 = np.array(verts[1], dtype=np.float64)
+        p2 = np.array(verts[2], dtype=np.float64)
+        u0, v0 = uvs[0]
+        u1, v1 = uvs[1]
+        u2, v2 = uvs[2]
+        dp1 = p1 - p0
+        dp2 = p2 - p0
+        du1, dv1 = u1 - u0, v1 - v0
+        du2, dv2 = u2 - u0, v2 - v0
+        det = du1 * dv2 - du2 * dv1
+        n64 = n_vec.astype(np.float64)
+        if abs(det) > 1e-8:
+            t_raw = (dp1 * dv2 - dp2 * dv1) / det
+            b_raw = (dp2 * du1 - dp1 * du2) / det
+            t_raw = t_raw - np.dot(t_raw, n64) * n64
+            b_raw = b_raw - np.dot(b_raw, n64) * n64
+            tn = np.linalg.norm(t_raw)
+            bn = np.linalg.norm(b_raw)
+            if tn > 1e-6 and bn > 1e-6:
+                return (t_raw / tn).astype(np.float32), (b_raw / bn).astype(np.float32)
+        # Fallback for planar projection: u = +dot(p, t)/s -> dP/du = +t, v = -dot(p, b)/s -> dP/dv = -b
+        return fallback_t.astype(np.float32), (-fallback_b).astype(np.float32)
+
     def _compute_sun_and_lightmap(self):
         """
-        Packs lit faces into a 512x512 radiosity / 1024x1024 shadowmap atlas (4 MB DiskGfxLightmap)
-        with 128x128 = 16,384 unique tile slots, raytracing sunny Budapest shadows + indoor point lights.
+        Packs ALL lightmapped world faces (EVERY non-sky/non-water surface!) into 4 MB DiskGfxLightmap pages
+        (3x 512x512 A8R8G8B8 4-basis radiosity + 1x 1024x1024 L8 sun visibility) with raytraced Budapest sun
+        & indoor warm point lights, and generates the CoD2 IBSP v4 LightGrid for players, weapons & misc_models.
         """
         occluder_mins = []
         occluder_maxs = []
@@ -623,9 +662,14 @@ class CoD2MapBuilder:
         face_lmap_uvs = []
         lit_slot = 0
         tile_jobs = []
+        bright_tile_jobs = []
 
         for f_idx, f in enumerate(self.faces):
-            if f.unlit:
+            # ONLY sky_* and water_* materials use LIGHTMAP_NONE (31) in CoD2 1.3!
+            # All phong_replace world surfaces (including Budapest vistas, Chain Bridge, valley grass,
+            # and stained glass) MUST reference a valid lightmap page 0..N-1 for DX9 & DX7 shaders!
+            is_non_lmap_shader = f.material.startswith("sky_") or f.material.startswith("water_")
+            if is_non_lmap_shader:
                 face_lids.append(LIGHTMAP_NONE)
                 face_lmap_uvs.append([(0.5, 0.5)] * len(f.verts))
                 continue
@@ -647,7 +691,10 @@ class CoD2MapBuilder:
             else:
                 face_lmap_uvs.append([(su0, sv0), (su1, sv0), (0.5 * (su0 + su1), sv1)])
 
-            tile_jobs.append((f, lid, gx, gy))
+            if f.unlit:
+                bright_tile_jobs.append((f, lid, gx, gy))
+            else:
+                tile_jobs.append((f, lid, gx, gy))
 
         n_pages = max(1, (lit_slot + TILES_PER_PAGE - 1) // TILES_PER_PAGE)
         assert n_pages <= 31, f"Exceeded CoD2 max 31 lightmap pages: {n_pages}"
@@ -657,16 +704,20 @@ class CoD2MapBuilder:
         rad_b_pages = []
         shd_pages = []
         for _ in range(n_pages):
-            rr_p = np.zeros((RAD_RES, RAD_RES, 4), dtype=np.uint8)
-            rg_p = np.zeros((RAD_RES, RAD_RES, 4), dtype=np.uint8)
-            rb_p = np.zeros((RAD_RES, RAD_RES, 4), dtype=np.uint8)
-            rr_p[:, :] = [118, 118, 118, 255]
-            rg_p[:, :] = [122, 122, 122, 255]
-            rb_p[:, :] = [132, 132, 132, 255]
+            rr_p = np.full((RAD_RES, RAD_RES, 4), 118, dtype=np.uint8)
+            rg_p = np.full((RAD_RES, RAD_RES, 4), 122, dtype=np.uint8)
+            rb_p = np.full((RAD_RES, RAD_RES, 4), 132, dtype=np.uint8)
             rad_r_pages.append(rr_p)
             rad_g_pages.append(rg_p)
             rad_b_pages.append(rb_p)
             shd_pages.append(np.full((SHD_RES, SHD_RES), 235, dtype=np.uint8))
+
+        # Bake full sunny unshadowed illumination onto f.unlit phong_replace tiles (vistas, stained glass, bridge)
+        for f, lid, gx, gy in bright_tile_jobs:
+            shd_pages[lid][gy * 8:(gy + 1) * 8, gx * 8:(gx + 1) * 8] = 255
+            rad_r_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = 235
+            rad_g_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = 235
+            rad_b_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = 235
 
         sun_dir = self.sun_to_sky
         inv_sun = np.where(np.abs(sun_dir) > 1e-6, 1.0 / sun_dir, 1e9).astype(np.float32)
@@ -749,9 +800,10 @@ class CoD2MapBuilder:
                 gg = np.kron(amb_g[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32))
                 bb = np.kron(amb_b[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32))
 
-                rad_r_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :3] = np.clip(rr[:, :, None], 0, 255).astype(np.uint8)
-                rad_g_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :3] = np.clip(gg[:, :, None], 0, 255).astype(np.uint8)
-                rad_b_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :3] = np.clip(bb[:, :, None], 0, 255).astype(np.uint8)
+                # Fill ALL 4 directional basis channels uniformly (prevents washed-out A=255 channel in DX9!)
+                rad_r_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = np.clip(rr[:, :, None], 0, 255).astype(np.uint8)
+                rad_g_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = np.clip(gg[:, :, None], 0, 255).astype(np.uint8)
+                rad_b_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = np.clip(bb[:, :, None], 0, 255).astype(np.uint8)
 
         page_blobs = []
         for p in range(n_pages):
@@ -759,7 +811,86 @@ class CoD2MapBuilder:
             assert len(pb) == 4 * 1024 * 1024, f"Lightmap page must be 4MB, got {len(pb)}"
             page_blobs.append(pb)
         lmap_bytes = b"".join(page_blobs)
-        return lmap_bytes, face_lids, face_lmap_uvs, shd_pages
+
+        # Build CoD2 IBSP v4 LightGrid (Lump 2 entries + Lump 3 24-byte colors) for players, weapons & static models!
+        lump_lg_entries, lump_lg_colors = self._build_lightgrid(trace_sun_batch, pl_pos, pl_rad)
+        return lmap_bytes, face_lids, face_lmap_uvs, shd_pages, lump_lg_entries, lump_lg_colors
+
+    def _build_lightgrid(self, trace_sun_batch, pl_pos: np.ndarray, pl_rad: np.ndarray) -> tuple[bytes, bytes]:
+        """
+        Generates an exact CoD2 IBSP v4 LightGrid (Lump 2: 8-byte entries sorted ascending by (key, low & 0xFE);
+        Lump 3: 24-byte u8 rgb[3][8] directional probes) over the entire playable Castle Hill & Kazamata volume
+        at native 32u XY x 64u Z grid spacing so every trilinear entity/weapon/prop query hits all 8 corners.
+        """
+        # 4 directional probe palettes (24 bytes each: R[0..7], G[0..7], B[0..7]; corners 0..3=bottom, 4..7=top)
+        def make_probe(bot_rgb, top_rgb):
+            r = [bot_rgb[0]] * 4 + [top_rgb[0]] * 4
+            g = [bot_rgb[1]] * 4 + [top_rgb[1]] * 4
+            b = [bot_rgb[2]] * 4 + [top_rgb[2]] * 4
+            return bytes(r + g + b)
+
+        lump_lg_colors = b"".join([
+            make_probe((142, 138, 130), (192, 190, 198)),  # 0: Sunny outdoor Budapest daylight
+            make_probe((106, 108, 114), (144, 150, 168)),  # 1: Shaded outdoor / arcade cool sky bounce
+            make_probe((136, 120, 100), (172, 152, 124)),  # 2: Warm lit interior (Church, Baroque House, Palace, Tower)
+            make_probe((112,  92,  74), (146, 120,  94)),  # 3: Underground Budavári Kazamata lantern glow
+        ])
+
+        # Exact 32u XY x 64u Z cell corners covering playable map + Kazamata
+        xs_above = np.arange(-1024, 961, 32, dtype=np.int32)
+        ys_above = np.arange(-1344, 1345, 32, dtype=np.int32)
+        zs_above = np.arange(0, 513, 64, dtype=np.int32)
+        xa, ya, za = np.meshgrid(xs_above, ys_above, zs_above, indexing="ij")
+        pts_above = np.stack([xa.ravel(), ya.ravel(), za.ravel()], axis=1)
+
+        xs_kaz = np.arange(-896, -191, 32, dtype=np.int32)
+        ys_kaz = np.arange(-640, 577, 32, dtype=np.int32)
+        zs_kaz = np.array([-128, -64], dtype=np.int32)
+        xk, yk, zk = np.meshgrid(xs_kaz, ys_kaz, zs_kaz, indexing="ij")
+        pts_kaz = np.stack([xk.ravel(), yk.ravel(), zk.ravel()], axis=1)
+
+        pts_i = np.concatenate([pts_above, pts_kaz], axis=0)
+        pts_f = pts_i.astype(np.float32)
+
+        # Trace sun visibility from slightly raised probe height (+24u so floor-level probes aren't occluded by slab)
+        probe_pts = pts_f.copy()
+        probe_pts[:, 2] += 24.0
+        sun_vis = (trace_sun_batch(probe_pts) > 0.5) & (pts_i[:, 2] >= 0)
+
+        # Classify indoor warm lighting by proximity to indoor point lights
+        near_light = np.zeros(pts_i.shape[0], dtype=bool)
+        if pl_pos.shape[0] > 0:
+            for li in range(pl_pos.shape[0]):
+                d2 = np.sum((probe_pts - pl_pos[li][None, :]) ** 2, axis=1)
+                near_light |= (d2 < (pl_rad[li] * 0.95) ** 2)
+
+        color_idx = np.ones(pts_i.shape[0], dtype=np.uint16)  # default 1: shaded outdoor
+        color_idx[sun_vis] = 0                                # 0: sunlit outdoor
+        color_idx[(~sun_vis) & near_light] = 2                # 2: warm interior
+        color_idx[pts_i[:, 2] < 0] = 3                        # 3: underground Kazamata
+
+        # Pack exact CoD2 IBSP v4 LightGrid coordinates (cod2-d3dbsp-format.md §9.2 & r_bsp_load_obj.cpp):
+        gx = ((pts_i[:, 0] + 131072) >> 5).astype(np.uint32)
+        gy = ((pts_i[:, 1] + 131072) >> 5).astype(np.uint32)
+        gz = ((pts_i[:, 2] + 131072) >> 6).astype(np.uint32)
+
+        keys = ((gx >> 2) << 21) | ((gy >> 2) << 10) | (gz >> 2)
+        low_no_sun = (((gx & 3) << 6) | ((gy & 3) << 4) | ((gz & 3) << 2)).astype(np.uint8)
+        lows = (low_no_sun | sun_vis.astype(np.uint8)).astype(np.uint8)
+
+        # Sort strictly ascending by (key, low & 0xFE) as required by binary search in RB_GetLightingAtPoint!
+        order = np.lexsort((low_no_sun, keys))
+        keys_s = keys[order]
+        lows_s = lows[order]
+        cols_s = color_idx[order]
+
+        dt = np.dtype([("key", "<u4"), ("low", "u1"), ("occ", "u1"), ("color", "<u2")])
+        arr = np.empty(len(order), dtype=dt)
+        arr["key"] = keys_s
+        arr["low"] = lows_s
+        arr["occ"] = 0
+        arr["color"] = cols_s
+        return arr.tobytes(), lump_lg_colors
 
     def export_iwmap(self, out_map_path: str):
         """
@@ -876,10 +1007,10 @@ class CoD2MapBuilder:
             mat_blobs.append(struct.pack("<64sII", nb, sflags, cflags))
         lump_materials = b"".join(mat_blobs)
 
-        # 2. Compute Raytraced Sunny Lightmap (N x 4 MB pages) & per-face lmap UVs
-        lump_lightbytes, face_lids, face_lmap_uvs, shd_pages = self._compute_sun_and_lightmap()
+        # 2. Compute Raytraced Sunny Lightmap (N x 4 MB pages), per-face lmap UVs & CoD2 IBSP v4 LightGrid
+        lump_lightbytes, face_lids, face_lmap_uvs, shd_pages, lump_lg_entries, lump_lg_colors = self._compute_sun_and_lightmap()
 
-        # 3. Group faces into TriangleSoups (by material_id + lightmap_id, max 16000 verts per soup)
+        # 3. Group faces into TriangleSoups (by material_id + lightmap_id, capped below signed int16 indexCount 32767)
         grouped_faces: dict[tuple[int, int], list[tuple[int, QuadFace | TriFace]]] = {}
         for f_idx, f in enumerate(self.faces):
             mid = get_mat_id(f.material)
@@ -896,7 +1027,7 @@ class CoD2MapBuilder:
         total_indices = 0
 
         for (mid, lid), flist in sorted(grouped_faces.items(), key=lambda kv: (kv[0][1], kv[0][0])):
-            # Chunk if needed so uint16 local indices stay well below 65535
+            # Retail CoD2 R_LoadSurfaces casts (short)indexCount -> MUST stay <= 32767 (we cap at 28000 indices / 10000 verts)!
             chunk_start = 0
             while chunk_start < len(flist):
                 soup_first_vert = total_verts
@@ -909,7 +1040,7 @@ class CoD2MapBuilder:
                 mname = [k for k, v in mat_to_idx.items() if v == mid][0]
                 w_pos, w_nrm, w_uv, w_col, w_idx = [], [], [], [], []
 
-                while chunk_start < len(flist) and soup_vert_cnt + 4 <= 16000:
+                while chunk_start < len(flist) and soup_vert_cnt + 4 <= 10000 and soup_idx_cnt + 6 <= 28000:
                     f_idx, f = flist[chunk_start]
                     chunk_start += 1
 
@@ -917,36 +1048,43 @@ class CoD2MapBuilder:
                     luvs = face_lmap_uvs[f_idx]
                     local_base = soup_vert_cnt
 
+                    # Precompute exact per-vertex UVs for this face so we can derive exact (dP/du, dP/dv) tangent & binormal!
+                    face_uvs_resolved: list[tuple[float, float]] = []
+                    for vi, vxyz in enumerate(f.verts):
+                        vp = np.array(vxyz, dtype=np.float32)
+                        if f.uvs is not None:
+                            u_tex, v_tex = f.uvs[vi]
+                        else:
+                            u_tex = float(np.dot(vp, t_vec)) / f.tex_scale
+                            v_tex = -float(np.dot(vp, b_vec)) / f.tex_scale
+                        face_uvs_resolved.append((float(u_tex), float(v_tex)))
+
+                    tan_v, bin_v = self._face_tangent_binormal(f.verts, face_uvs_resolved, n_vec, t_vec, b_vec)
+
                     for vi, vxyz in enumerate(f.verts):
                         vp = np.array(vxyz, dtype=np.float32)
                         s_min = np.minimum(s_min, vp)
                         s_max = np.maximum(s_max, vp)
 
-                        if f.uvs is not None:
-                            u_tex, v_tex = f.uvs[vi]
-                        else:
-                            # World-aligned planar UV projection
-                            u_tex = float(np.dot(vp, t_vec)) / f.tex_scale
-                            v_tex = -float(np.dot(vp, b_vec)) / f.tex_scale
-
+                        u_tex, v_tex = face_uvs_resolved[vi]
                         lu, lv = luvs[vi]
                         r_c, g_c, b_c, a_c = f.color_rgba
-                        # DiskGfxVertex: xyz(3f), normal(3f), color(BGRA 4B), uv(2f), lmap(2f), tangent(3f), binormal(3f) = 68B
+                        # DiskGfxVertex: xyz(3f), normal(3f), color(RGBA 4B), uv(2f), lmap(2f), tangent(dP/du 3f), binormal(dP/dv 3f) = 68B
                         draw_verts_bin.append(struct.pack(
                             "<3f3f4B2f2f3f3f",
                             vp[0], vp[1], vp[2],
                             n_vec[0], n_vec[1], n_vec[2],
-                            b_c, g_c, r_c, a_c,
+                            r_c, g_c, b_c, a_c,
                             u_tex, v_tex,
                             lu, lv,
-                            t_vec[0], t_vec[1], t_vec[2],
-                            b_vec[0], b_vec[1], b_vec[2],
+                            tan_v[0], tan_v[1], tan_v[2],
+                            bin_v[0], bin_v[1], bin_v[2],
                         ))
                         soup_vert_cnt += 1
                         total_verts += 1
 
                         # Sample baked sun brightness for 3D web preview vertex shading
-                        if lid == LIGHTMAP_NONE:
+                        if lid == LIGHTMAP_NONE or f.unlit:
                             shade = 1.0
                         else:
                             sx_i = min(1023, max(0, int(lu * 1024)))
@@ -957,21 +1095,26 @@ class CoD2MapBuilder:
                         w_uv.extend([round(float(u_tex), 4), round(float(v_tex), 4)])
                         w_col.extend([round(shade, 3), round(shade * 0.98, 3), round(shade * 0.94, 3)])
 
-                    # Verify CCW winding: (v1 - v0) x (v2 - v0) . normal > 0
+                    # CRITICAL CoD2 1.3 WINDING ORDER (verified on mp_toujane / cod2-d3dbsp-format.md §9.4 / cod-asset-importer):
+                    # - CoD2 LUMP_DRAWINDICES MUST wind CLOCKWISE (CW) seen from +normal: dot(cross(p1-p0, p2-p0), normal) < 0!
+                    # - WebGL (default gl.frontFace(gl.CCW)) MUST wind COUNTER-CLOCKWISE (CCW): dot(cross(p1-p0, p2-p0), normal) > 0!
                     p0 = np.array(f.verts[0], dtype=np.float64)
                     p1 = np.array(f.verts[1], dtype=np.float64)
                     p2 = np.array(f.verts[2], dtype=np.float64)
                     winding = float(np.dot(np.cross(p1 - p0, p2 - p0), n_vec))
                     if len(f.verts) == 4:
-                        tris = [(0, 1, 2), (0, 2, 3)] if winding >= 0 else [(0, 2, 1), (0, 3, 2)]
+                        cod2_tris = [(0, 2, 1), (0, 3, 2)] if winding >= 0 else [(0, 1, 2), (0, 2, 3)]
+                        web_tris  = [(0, 1, 2), (0, 2, 3)] if winding >= 0 else [(0, 2, 1), (0, 3, 2)]
                     else:
-                        tris = [(0, 1, 2)] if winding >= 0 else [(0, 2, 1)]
+                        cod2_tris = [(0, 2, 1)] if winding >= 0 else [(0, 1, 2)]
+                        web_tris  = [(0, 1, 2)] if winding >= 0 else [(0, 2, 1)]
 
-                    for i0, i1, i2 in tris:
+                    for i0, i1, i2 in cod2_tris:
                         draw_indices_bin.append(struct.pack("<3H", local_base + i0, local_base + i1, local_base + i2))
-                        w_idx.extend([local_base + i0, local_base + i1, local_base + i2])
                         soup_idx_cnt += 3
                         total_indices += 3
+                    for i0, i1, i2 in web_tris:
+                        w_idx.extend([local_base + i0, local_base + i1, local_base + i2])
 
                 tri_soups_bin.append(struct.pack(
                     "<HHIHHI",
@@ -985,7 +1128,7 @@ class CoD2MapBuilder:
                 surf_bounds.append((s_min, s_max))
                 web_meshes.append({
                     "material": mname,
-                    "unlit": (lid == LIGHTMAP_NONE),
+                    "unlit": (lid == LIGHTMAP_NONE or mname.startswith("budavar_vista_") or "stainglass" in mname),
                     "pos": w_pos,
                     "nrm": w_nrm,
                     "uv": w_uv,
@@ -1067,9 +1210,10 @@ class CoD2MapBuilder:
         leafbrushes_list: list[int] = []
         leafsurfaces_list: list[int] = []
 
-        # Leaf 0: outside void leaf (cluster=-1, cellNum=-1, 0 brushes)
+        # Stock CoD2 convention: Leaf 0 = all-zero unreachable sentinel, Leaf 1 = solid void leaf (cellNum=-1, cluster=-1)
+        leafs_list.append((0, 0, 0, 0, 0, 0, 0, 0, 0))
         leafs_list.append((-1, -1, 0, 0, 0, 0, -1, 0, 0))
-        OUTSIDE_LEAF_REF = -1  # -(0 + 1)
+        OUTSIDE_LEAF_REF = -2  # -(1 + 1)
 
         # Precompute world brush AABBs (only colliding brushes with non-zero solid/clip contents!)
         wb_mins = np.array([b.mins for b in colliding_brushes], dtype=np.float32)
@@ -1159,15 +1303,9 @@ class CoD2MapBuilder:
         lump_leafbrushes = b"".join(struct.pack("<I", lb) for lb in leafbrushes_list)
         lump_leafsurfaces = b"".join(struct.pack("<i", ls) for ls in leafsurfaces_list)
 
-        # 6. Client Renderer Culling & Cell Lumps (LUMP_CULLGROUPS, CULLGROUPINDICES, AABBTREES, CELLS)
-        cullgroups_bin = []
-        cullgroup_indices_bin = []
-        for sid, (smin, smax) in enumerate(surf_bounds):
-            cullgroups_bin.append(struct.pack("<3f3fii", smin[0], smin[1], smin[2], smax[0], smax[1], smax[2], sid, 1))
-            cullgroup_indices_bin.append(struct.pack("<i", sid))
-
-        lump_cullgroups = b"".join(cullgroups_bin)
-        lump_cullgroupindices = b"".join(cullgroup_indices_bin)
+        # 6. Client Renderer Culling & Cell Lumps (matching mp_toujane & mp_burgundy: 0 cullGroups, surfaces via aabbTree!)
+        lump_cullgroups = b""
+        lump_cullgroupindices = b""
         # Single root DiskGfxAabbTree covering all world surfaces (childCount = 0)
         lump_aabbtrees = struct.pack("<iii", 0, num_surfaces, 0)
         # Single DiskGfxCell_Version14 (52 bytes) covering world bounds
@@ -1177,7 +1315,7 @@ class CoD2MapBuilder:
             wx1, wy1, wz1,
             0,                   # aabbTreeIndex
             0, 0,                # firstPortal, portalCount
-            0, num_surfaces,     # firstCullGroup, cullGroupCount
+            0, 0,                # firstCullGroup, cullGroupCount (0 matching mp_toujane/mp_burgundy)
             0, 0,                # firstOccluder, occluderCount
         )
         assert len(lump_cells) == 52
@@ -1226,8 +1364,8 @@ class CoD2MapBuilder:
             ))
         lump_models = b"".join(models_bin)
 
-        # 9. LUMP_VISIBILITY (1 cluster -> 4 bytes numClusters=1, 4 bytes clusterBytes=4, 4 bytes 0xFFFFFFFF)
-        lump_vis = struct.pack("<iiI", 1, 4, 0xFFFFFFFF)
+        # 9. LUMP_VISIBILITY (1 cluster -> numClusters=1, row_bytes=8 matching ceil(1/64)*8 on all 15 shipped maps)
+        lump_vis = struct.pack("<iiQ", 1, 8, 0xFFFFFFFFFFFFFFFF)
 
         # 10. LUMP_ENTITIES (Null-terminated text lump)
         ent_blocks = []
@@ -1272,8 +1410,8 @@ class CoD2MapBuilder:
         lumps_map = {
             LUMP_MATERIALS:           lump_materials,
             LUMP_LIGHTBYTES:          lump_lightbytes,
-            LUMP_LIGHTGRIDENTRIES:    b"",
-            LUMP_LIGHTGRIDCOLORS:     b"",
+            LUMP_LIGHTGRIDENTRIES:    lump_lg_entries,
+            LUMP_LIGHTGRIDCOLORS:     lump_lg_colors,
             LUMP_PLANES:              lump_planes,
             LUMP_BRUSHSIDES:          lump_brushsides,
             LUMP_BRUSHES:             lump_brushes,

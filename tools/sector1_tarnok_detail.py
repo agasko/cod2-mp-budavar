@@ -289,7 +289,7 @@ def _add_rain_downspout_x(
     yc: float,
     z_ground: float,
     z_eave: float,
-    mat_iron: str = "v_ironfence01",
+    mat_iron: str = "duhoc_metal_bunkertrim",
 ):
     """Builds a 3D rainwater hopper, 4x4 downspout pipe (2u off wall), iron wall straps & splash shoe."""
     if face_dir == "px":
@@ -377,35 +377,35 @@ def _add_cantilever_balcony_y(
     z_rail_top = z_floor + 44.0
     # Corner & center 4x4 newel posts + finial caps
     for px in (x0 + 2.0, xm, x1 - 2.0):
-        m.add_detail_box(px - 2.0, yr0, z_floor, px + 2.0, yr1, z_rail_top + 3.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
+        m.add_detail_box(px - 2.0, yr0, z_floor, px + 2.0, yr1, z_rail_top + 3.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
     # Wall-side end posts
     wy0, wy1 = (y_wall + 2.0, y_wall + 6.0) if face_dir == "py" else (y_wall - 6.0, y_wall - 2.0)
     for px in (x0 + 2.0, x1 - 2.0):
-        m.add_detail_box(px - 2.0, wy0, z_floor, px + 2.0, wy1, z_rail_top + 3.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
+        m.add_detail_box(px - 2.0, wy0, z_floor, px + 2.0, wy1, z_rail_top + 3.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
 
     # Front top & bottom horizontal iron rails (2u high)
     ym_r = 0.5 * (yr0 + yr1)
-    m.add_detail_box(x0 + 4.0, ym_r - 1.5, z_floor + 3.0, xm - 2.0, ym_r + 1.5, z_floor + 5.0, "v_ironfence01", visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(xm + 2.0, ym_r - 1.5, z_floor + 3.0, x1 - 4.0, ym_r + 1.5, z_floor + 5.0, "v_ironfence01", visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(x0 + 4.0, ym_r - 2.0, z_rail_top - 3.0, xm - 2.0, ym_r + 2.0, z_rail_top, "v_ironfence01", visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(xm + 2.0, ym_r - 2.0, z_rail_top - 3.0, x1 - 4.0, ym_r + 2.0, z_rail_top, "v_ironfence01", visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(x0 + 4.0, ym_r - 1.5, z_floor + 3.0, xm - 2.0, ym_r + 1.5, z_floor + 5.0, "duhoc_metal_bunkertrim", visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(xm + 2.0, ym_r - 1.5, z_floor + 3.0, x1 - 4.0, ym_r + 1.5, z_floor + 5.0, "duhoc_metal_bunkertrim", visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(x0 + 4.0, ym_r - 2.0, z_rail_top - 3.0, xm - 2.0, ym_r + 2.0, z_rail_top, "duhoc_metal_bunkertrim", visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(xm + 2.0, ym_r - 2.0, z_rail_top - 3.0, x1 - 4.0, ym_r + 2.0, z_rail_top, "duhoc_metal_bunkertrim", visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
 
     # Side top & bottom horizontal iron rails
     sy_a, sy_b = (y_wall + 6.0, yr0) if face_dir == "py" else (yr1, y_wall - 6.0)
     for sx in (x0 + 2.0, x1 - 2.0):
-        m.add_detail_box(sx - 1.5, sy_a, z_floor + 3.0, sx + 1.5, sy_b, z_floor + 5.0, "v_ironfence01", visible_faces=("nx", "px", "nz", "pz"), tex_scale=32.0, collide=False)
-        m.add_detail_box(sx - 2.0, sy_a, z_rail_top - 3.0, sx + 2.0, sy_b, z_rail_top, "v_ironfence01", visible_faces=("nx", "px", "nz", "pz"), tex_scale=32.0, collide=False)
+        m.add_detail_box(sx - 1.5, sy_a, z_floor + 3.0, sx + 1.5, sy_b, z_floor + 5.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "nz", "pz"), tex_scale=32.0, collide=False)
+        m.add_detail_box(sx - 2.0, sy_a, z_rail_top - 3.0, sx + 2.0, sy_b, z_rail_top, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "nz", "pz"), tex_scale=32.0, collide=False)
 
     # Individual 2x2 vertical iron balusters along front & sides (every 12u!)
     bx = x0 + 12.0
     while bx < x1 - 8.0:
         if abs(bx - xm) > 5.0:
-            m.add_detail_box(bx - 1.0, ym_r - 1.0, z_floor + 5.0, bx + 1.0, ym_r + 1.0, z_rail_top - 3.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
+            m.add_detail_box(bx - 1.0, ym_r - 1.0, z_floor + 5.0, bx + 1.0, ym_r + 1.0, z_rail_top - 3.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
         bx += 12.0
     by = sy_a + 8.0
     while by < sy_b - 6.0:
         for sx in (x0 + 2.0, x1 - 2.0):
-            m.add_detail_box(sx - 1.0, by - 1.0, z_floor + 5.0, sx + 1.0, by + 1.0, z_rail_top - 3.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
+            m.add_detail_box(sx - 1.0, by - 1.0, z_floor + 5.0, sx + 1.0, by + 1.0, z_rail_top - 3.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
         by += 12.0
 
     # Clean 44u player-safety crouch clip around balcony railing perimeter
@@ -416,7 +416,7 @@ def _add_cantilever_balcony_y(
     # 4. Horizontal Iron Banner Crossbars holding the Draped WWII Axis Banners!
     py_bar0, py_bar1 = (yb1, yb1 + 3.0) if face_dir == "py" else (yb0 - 3.0, yb0)
     for b_x0, b_x1 in [(-60.0, 0.0), (64.0, 124.0)]:
-        m.add_detail_box(b_x0, py_bar0, z_floor - 3.0, b_x1, py_bar1, z_floor - 1.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(b_x0, py_bar0, z_floor - 3.0, b_x1, py_bar1, z_floor - 1.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
 
 
 def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
@@ -472,8 +472,8 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
     while cy + 30.0 <= 352.0:
         # Insert cast-iron street gutter storm drain at Y=-144 and Y=+112!
         if abs(cy - (-160.0)) < 4.0 or abs(cy - 96.0) < 4.0:
-            m.add_detail_box(-704.0, cy, 0.0, -696.0, cy + 30.0, 4.0, "v_ironfence01", visible_faces=("px", "pz"), tex_scale=16.0)
-            m.add_detail_box(-696.0, cy + 2.0, 0.0, -684.0, cy + 28.0, 1.0, "v_ironfence01", visible_faces=("pz", "px", "ny", "py"), tex_scale=16.0, collide=False)
+            m.add_detail_box(-704.0, cy, 0.0, -696.0, cy + 30.0, 4.0, "duhoc_metal_bunkertrim", visible_faces=("px", "pz"), tex_scale=16.0)
+            m.add_detail_box(-696.0, cy + 2.0, 0.0, -684.0, cy + 28.0, 1.0, "duhoc_metal_bunkertrim", visible_faces=("pz", "px", "ny", "py"), tex_scale=16.0, collide=False)
         else:
             m.add_detail_box(-704.0, cy, 0.0, -696.0, cy + 30.0, 7.0, "budavar_soskut_stone", visible_faces=("px", "nx", "ny", "py", "pz"), tex_scale_xy=(32.0, 16.0))
         cy += 32.0
@@ -662,7 +662,7 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
     m.add_detail_box(288.0, -58.0, 94.0, 294.0,  58.0, 104.0, "budavar_palota_ashlar", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=48.0, collide=False)
     m.add_detail_box(294.0,  -8.0, 92.0, 297.0,   8.0, 106.0, "budavar_soskut_stone",  visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
     # Shop wooden hanging signboard bracket above portal (Z=106..108, cleanly above Z=106 keystone!)
-    m.add_detail_box(288.0, -2.0, 106.0, 316.0, 2.0, 108.0, "v_ironfence01", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(288.0, -2.0, 106.0, 316.0, 2.0, 108.0, "duhoc_metal_bunkertrim", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
     m.add_detail_box(298.0, -1.5,  90.0, 316.0, 1.5, 104.0, "duhoc_wood_beam1", visible_faces=("px", "nx", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
 
     # West Cellar/Alley Doorway Surround (Y[-112..-24], Z=0..92 -> clear 80u x 92u)
@@ -836,9 +836,9 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
         m.add_detail_box(-768.0, by_c - 4.0, 102.0, -746.0, by_c + 4.0, 112.0, "budavar_palota_ashlar", visible_faces=("px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
         m.add_detail_box(-768.0, by_c - 4.0, 112.0, -730.0, by_c + 4.0, 122.0, "budavar_palota_ashlar", visible_faces=("px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
     for py_b in range(-84, 23, 12):
-        m.add_detail_box(-724.0, py_b - 1.0, 132.0, -722.0, py_b + 1.0, 170.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
-    m.add_detail_box(-725.0, -88.0, 170.0, -721.0, 24.0, 173.0, "v_ironfence01", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(-720.0, -60.0, 127.0, -717.0, -4.0, 129.0, "v_ironfence01", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(-724.0, py_b - 1.0, 132.0, -722.0, py_b + 1.0, 170.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
+    m.add_detail_box(-725.0, -88.0, 170.0, -721.0, 24.0, 173.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(-720.0, -60.0, 127.0, -717.0, -4.0, 129.0, "duhoc_metal_bunkertrim", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
     m.add_decal_panel("px", -718.0, -56.0, -8.0, 32.0, 128.0, "budavar_banner_axis")
     _add_recessed_window_x(m, "px", -768.0, -136.0, -96.0, 162.0, 214.0, open_combat=False, with_shutters=False)
     _add_recessed_window_x(m, "px", -768.0,   32.0,  72.0, 162.0, 214.0, open_combat=False, with_shutters=False)
@@ -888,7 +888,7 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
     m.add_detail_box(-768.0, -226.0, 36.0, -766.5, -166.0, 106.0, "duhoc_wood_beam1", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
     m.add_decal_panel("px", -766.0, -224.0, -168.0, 38.0, 104.0, "budavar_poster_legoltalom")
     #    - Cast-Iron Backed "I. TÁRNOK UTCA" Street Plaque on North-East Corner (Y[174..216], Z[94..112])
-    m.add_detail_box(288.0, 173.0, 93.0, 289.5, 217.0, 113.0, "v_ironfence01", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(288.0, 173.0, 93.0, 289.5, 217.0, 113.0, "duhoc_metal_bunkertrim", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
     m.add_decal_panel("px", 290.0, 174.0, 216.0, 94.0, 112.0, "budavar_sign_utcatabla", (0.02, 0.36, 0.98, 0.64))
 
     # 2. Battle-Scarred Broken Stone Courtyard Wall Barricade on East Tárnok Street (X[+372..+388], Y[-224..-104], Z=0..+44 crouch cover!)

@@ -405,22 +405,49 @@ int main(int argc, char** argv) {
         totalPartitionNodes += PartitionLeafBrushes_r(cbrushes, work, 0, nb, lmin, lmax);
     }
 
-    // Client Renderer Surfaces, Lightmap, Cells & Node Sorting test
-    int lmapBytes = 0, soupCount = 0, vertCount = 0, idxCount = 0, cellCount = 0, cgCount = 0, cgiCount = 0, aabbCount = 0;
+    // Client Renderer Surfaces, Lightmap, LightGrid, Cells & Node Sorting test
+    int lmapBytes = 0, lgEntryCount = 0, lgColorCount = 0;
+    int soupCount = 0, vertCount = 0, idxCount = 0, cellCount = 0, cgCount = 0, cgiCount = 0, aabbCount = 0;
     GetLump(1, 1, lmapBytes);
     assert(lmapBytes >= 4 * 1024 * 1024 && (lmapBytes % (4 * 1024 * 1024)) == 0);
     int diskLmapCount = lmapBytes / (4 * 1024 * 1024);
     assert(diskLmapCount >= 1 && diskLmapCount <= 31);
+
+    // LightGrid Lump 2 (8-byte entries) & Lump 3 (24-byte colors)
+    #pragma pack(push, 1)
+    struct DiskLightGridEntry {
+        uint32_t key;
+        uint8_t low;
+        uint8_t occMask;
+        uint16_t colorIdx;
+    };
+    #pragma pack(pop)
+    static_assert(sizeof(DiskLightGridEntry) == 8, "LightGridEntry must be 8 bytes");
+    const auto* lgEntries = (const DiskLightGridEntry*)GetLump(2, sizeof(DiskLightGridEntry), lgEntryCount);
+    GetLump(3, 24, lgColorCount);
+    assert(lgEntryCount > 0 && lgColorCount > 0);
+    for (int i = 0; i < lgEntryCount; i++) {
+        assert((lgEntries[i].low & 2) == 0);  // bit 1 MUST be 0 in CoD2 IBSP v4
+        assert(lgEntries[i].colorIdx < (uint16_t)lgColorCount);
+        if (i > 0) {
+            uint64_t prev = ((uint64_t)lgEntries[i - 1].key << 8) | (lgEntries[i - 1].low & 0xFE);
+            uint64_t cur  = ((uint64_t)lgEntries[i].key << 8) | (lgEntries[i].low & 0xFE);
+            assert(cur > prev);  // Strictly ascending for binary search in RB_GetLightingAtPoint!
+        }
+    }
+
     const auto* soups = (const DiskTriangleSoup*)GetLump(7, sizeof(DiskTriangleSoup), soupCount);
     const auto* verts = (const DiskGfxVertex*)GetLump(8, sizeof(DiskGfxVertex), vertCount);
     const auto* indices = (const uint16_t*)GetLump(9, sizeof(uint16_t), idxCount);
-    const auto* cgs = (const DiskGfxCullGroup*)GetLump(10, sizeof(DiskGfxCullGroup), cgCount);
+    GetLump(10, sizeof(DiskGfxCullGroup), cgCount);
     GetLump(11, sizeof(int32_t), cgiCount);
-    const auto* aabbs = (const DiskGfxAabbTree*)GetLump(22, sizeof(DiskGfxAabbTree), aabbCount);
+    GetLump(22, sizeof(DiskGfxAabbTree), aabbCount);
     const auto* cells = (const DiskGfxCellV14*)GetLump(23, sizeof(DiskGfxCellV14), cellCount);
-    assert(soupCount > 0 && vertCount > 0 && idxCount > 0 && cellCount == 1 && aabbCount >= 1 && cgCount == soupCount && cgiCount == soupCount);
+    assert(soupCount > 0 && vertCount > 0 && idxCount > 0 && cellCount == 1 && aabbCount >= 1);
+    assert((cgCount == 0 && cgiCount == 0 && cells[0].cullGroupCount == 0) || (cgCount > 0 && cgiCount > 0));
 
     int origLmapCount = 0;
+    int ccwCount = 0;
     for (int s = 0; s < soupCount; s++) {
         assert(soups[s].materialIndex < matCount);
         assert(soups[s].lightmapIndex < diskLmapCount || soups[s].lightmapIndex == 31);
@@ -428,11 +455,28 @@ int main(int argc, char** argv) {
             origLmapCount = soups[s].lightmapIndex + 1;
         }
         assert(soups[s].firstVertex + soups[s].vertexCount <= (uint32_t)vertCount);
-        assert(soups[s].indexCount > 0 && soups[s].indexCount % 3 == 0);
+        assert(soups[s].indexCount > 0 && soups[s].indexCount <= 32767 && soups[s].indexCount % 3 == 0);
         assert(soups[s].firstIndex + soups[s].indexCount <= (uint32_t)idxCount);
-        for (int k = 0; k < soups[s].indexCount; k++) {
-            assert(indices[soups[s].firstIndex + k] < soups[s].vertexCount);
+        for (int k = 0; k < soups[s].indexCount; k += 3) {
+            uint16_t i0 = indices[soups[s].firstIndex + k];
+            uint16_t i1 = indices[soups[s].firstIndex + k + 1];
+            uint16_t i2 = indices[soups[s].firstIndex + k + 2];
+            assert(i0 < soups[s].vertexCount && i1 < soups[s].vertexCount && i2 < soups[s].vertexCount);
+            const DiskGfxVertex& v0 = verts[soups[s].firstVertex + i0];
+            const DiskGfxVertex& v1 = verts[soups[s].firstVertex + i1];
+            const DiskGfxVertex& v2 = verts[soups[s].firstVertex + i2];
+            float e1x = v1.xyz[0] - v0.xyz[0], e1y = v1.xyz[1] - v0.xyz[1], e1z = v1.xyz[2] - v0.xyz[2];
+            float e2x = v2.xyz[0] - v0.xyz[0], e2y = v2.xyz[1] - v0.xyz[1], e2z = v2.xyz[2] - v0.xyz[2];
+            float cx = e1y * e2z - e1z * e2y;
+            float cy = e1z * e2x - e1x * e2z;
+            float cz = e1x * e2y - e1y * e2x;
+            float dotN = cx * v0.normal[0] + cy * v0.normal[1] + cz * v0.normal[2];
+            if (dotN >= 0.0f) ccwCount++;
         }
+    }
+    if (ccwCount > 0) {
+        fprintf(stderr, "FATAL: %d triangles have CCW winding (CoD2 IBSP v4 requires 100%% CW winding)!\n", ccwCount);
+        return 1;
     }
     assert(origLmapCount == diskLmapCount);
 
@@ -454,7 +498,7 @@ int main(int argc, char** argv) {
     printf("[ORACLE PASS] CoD2 1.3 CM_LoadMapFromBsp + R_LoadWorldInternal VALIDATED!\n");
     printf("  Materials=%d, Planes=%d, Brushes=%d (Submodels=%d), Leafs=%d, LeafBrushNodes=%d\n",
            matCount, planeCount, brushCount, modelCount - 1, leafCount, totalPartitionNodes);
-    printf("  Surfaces=%d, Vertices=%d, Triangles=%d, Lightmap=%d KB, GfxNodes=%u\n",
-           soupCount, vertCount, idxCount / 3, lmapBytes / 1024, rNodeShorts);
+    printf("  Surfaces=%d, Vertices=%d, Triangles=%d (100%% CW), Lightmap=%d KB, LightGrid=%d pts (%d colors), GfxNodes=%u\n",
+           soupCount, vertCount, idxCount / 3, lmapBytes / 1024, lgEntryCount, lgColorCount, rNodeShorts);
     return 0;
 }

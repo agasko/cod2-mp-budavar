@@ -21,16 +21,21 @@ FONT_SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
 FONT_SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
-# Surface flags (CoD2 Lump 0 / MaterialInfo)
-SURF_DEFAULT = 0x00000000
-SURF_ASPHALT = 0x00100000
-SURF_BRICK   = 0x00300000
-SURF_CARPET  = 0x00400000
-SURF_CLOTH   = 0x00500000
-SURF_CONCRETE= 0x00600000
-SURF_PLASTER = 0x01100000
-SURF_ROCK    = 0x01200000
-SURF_WOOD    = 0x01500000
+# Surface flags (CoD2 Lump 0 / MaterialInfo — verified against CoD2 1.3 infoParms table)
+SURF_DEFAULT  = 0x00000000
+SURF_BRICK    = 2  << 20  # 0x00200000
+SURF_CARPET   = 3  << 20  # 0x00300000
+SURF_CLOTH    = 4  << 20  # 0x00400000
+SURF_CONCRETE = 5  << 20  # 0x00500000
+SURF_GLASS    = 9  << 20  # 0x00900000
+SURF_GRASS    = 10 << 20  # 0x00A00000
+SURF_METAL    = 13 << 20  # 0x00D00000
+SURF_PAPER    = 15 << 20  # 0x00F00000
+SURF_PLASTER  = 16 << 20  # 0x01000000
+SURF_ROCK     = 17 << 20  # 0x01100000
+SURF_WATER    = 20 << 20  # 0x01400000
+SURF_WOOD     = 21 << 20  # 0x01500000
+SURF_ASPHALT  = 22 << 20  # 0x01600000
 SURF_NOLIGHTMAP = 0x00000000
 
 CONTENTS_SOLID = 0x00000001
@@ -238,15 +243,19 @@ def write_cod2_material(
     surface_flags: int = SURF_ROCK,
     contents: int = CONTENTS_SOLID,
     tex_scale: tuple[int, int] = (512, 512),
+    clamp: bool = False,
+    cull_none: bool = False,
 ):
     """
     Writes an exact CoD2 1.3 binary material file matching converter.exe output:
     - 'world_opaque': phong_replace (verified against mtl_zpam_birthday_poster)
     - 'world_blend':  phong_blend   (verified against a_training_target)
     - '2d':           2d            (verified against radar_mp_burgundy)
+    - samplerState:   0x30 (clamp U|V, default filter) when clamp=True else 0x00
     """
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, mat_name)
+    sampler_state = 0x30 if clamp else 0x00
 
     if kind == "2d":
         techset = b"2d\x00"
@@ -275,7 +284,7 @@ def write_cod2_material(
             1, 0,
             tech_ofs, tex_ofs, tech_ofs,
         )
-        tex_def = struct.pack("<ibbbbi", cmap_ofs, 0, 0, 0, 0, img_ofs)
+        tex_def = struct.pack("<iBBBBi", cmap_ofs, sampler_state, 0, 0, 0, img_ofs)
         blob = hdr + tex_def + techset + m_name_b + img_b + cmap_b
     else:
         is_blend = (kind == "world_blend")
@@ -296,6 +305,9 @@ def write_cod2_material(
 
         sort_key = 28 if is_blend else 3
         state0, state1 = (672303461, 4) if is_blend else (672303122, 5)
+        if cull_none:
+            # mtlCullFace mask 0xC000: 0x4000 = None (two-sided hanging cloth banners), 0x8000 = Back
+            state0 = (state0 & ~0xC000) | 0x4000
         tool_flags = 32 if is_blend else 16
 
         hdr = struct.pack(
@@ -313,8 +325,8 @@ def write_cod2_material(
             2, 0,
             tech_ofs, tex_ofs, tech_ofs,
         )
-        tex_def0 = struct.pack("<ibbbbi", cmap_ofs, 0, 2, 0, 0, img_ofs)
-        tex_def1 = struct.pack("<ibbbbi", nmap_ofs, 0, 3, 0, 0, ident_ofs)
+        tex_def0 = struct.pack("<iBBBBi", cmap_ofs, sampler_state, 2, 0, 0, img_ofs)
+        tex_def1 = struct.pack("<iBBBBi", nmap_ofs, 0x00, 3, 0, 0, ident_ofs)
         blob = hdr + tex_def0 + tex_def1 + techset + m_name_b + img_b + cmap_b + nmap_b + ident_b
 
     with open(out_path, "wb") as f:
@@ -543,7 +555,7 @@ def main():
 
     manifest = []
 
-    def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale):
+    def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale, cull_none=False):
         resized = pil_img.convert("RGB").resize(size, Image.Resampling.LANCZOS)
         if mipmapped and not clamp and size[0] == size[1]:
             resized = make_seamless(resized)
@@ -551,7 +563,8 @@ def main():
         iwi_bytes = write_iwi_v5(resized, iwi_path, mipmapped=mipmapped, clamp=clamp)
         mat_bytes = write_cod2_material(
             mat_out, mat_name, mat_name,
-            kind=mat_kind, surface_flags=surf_flag, contents=contents, tex_scale=tex_scale
+            kind=mat_kind, surface_flags=surf_flag, contents=contents, tex_scale=tex_scale,
+            clamp=clamp, cull_none=cull_none,
         )
         # Also save web preview JPEG
         web_size = (min(size[0], 512), min(size[1], 512))
@@ -559,7 +572,7 @@ def main():
             os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
         )
         manifest.append((mat_name, size, iwi_bytes, mat_bytes))
-        print(f"[OK] {mat_name:28s} {size[0]}x{size[1]} -> IWi={iwi_bytes//1024:4d} KB, Mat={mat_bytes:3d} B")
+        print(f"[OK] {mat_name:28s} {size[0]}x{size[1]} clamp={int(clamp)} cull_none={int(cull_none)} -> IWi={iwi_bytes//1024:4d} KB, Mat={mat_bytes:3d} B")
 
     # 1. Four Sunny 1943 Budapest Panorama Vistas (1024x512, clamped)
     vistas = [
@@ -586,15 +599,15 @@ def main():
         build_entry(mname, src, (512, 512), True, False, "world_opaque", sflag, CONTENTS_SOLID, tscale)
 
     # 3. Authentic 1943 Hungarian Street Posters & District I Enamel Street Signs
-    build_entry("budavar_poster_legoltalom", make_poster_legoltalom(),       (512, 512), True, True, "world_opaque", SURF_PLASTER, CONTENTS_SOLID, (64, 64))
-    build_entry("budavar_poster_tungsram",   make_poster_tungsram(),         (512, 512), True, True, "world_opaque", SURF_PLASTER, CONTENTS_SOLID, (64, 64))
-    build_entry("budavar_poster_stuhmer",    make_poster_stuhmer_operahaz(), (512, 512), True, True, "world_opaque", SURF_PLASTER, CONTENTS_SOLID, (96, 64))
-    build_entry("budavar_sign_utcatabla",    make_enamel_street_signs(),     (512, 512), True, True, "world_opaque", SURF_ROCK,    CONTENTS_SOLID, (64, 64))
+    build_entry("budavar_poster_legoltalom", make_poster_legoltalom(),       (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (64, 64))
+    build_entry("budavar_poster_tungsram",   make_poster_tungsram(),         (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (64, 64))
+    build_entry("budavar_poster_stuhmer",    make_poster_stuhmer_operahaz(), (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (96, 64))
+    build_entry("budavar_sign_utcatabla",    make_enamel_street_signs(),     (512, 512), True, True, "world_opaque", SURF_METAL, CONTENTS_SOLID, (64, 64))
 
-    # 4. WWII German Axis Balcony Banner (CoD2 Wehrmacht Balkenkreuz style)
-    build_entry("budavar_banner_axis",       make_axis_balcony_banner(),     (256, 512), True, True, "world_opaque", SURF_CLOTH,   CONTENTS_SOLID, (64, 128))
+    # 4. WWII German Axis Balcony Banner (two-sided cull_none cloth, clamped)
+    build_entry("budavar_banner_axis",       make_axis_balcony_banner(),     (256, 512), True, True, "world_opaque", SURF_CLOTH, CONTENTS_SOLID, (64, 128), cull_none=True)
 
-    # 5. Custom Map Loading Screen (1024x1024, 2d material)
+    # 5. Custom Map Loading Screen (1024x1024, 2d material, clamped)
     load_src = Image.open(find_artifact_img("budavar_recon_loadscreen"))
     build_entry("loadscreen_mp_budavar",     load_src,                       (1024, 1024), False, True, "2d", SURF_DEFAULT, CONTENTS_SOLID, (1024, 1024))
 
