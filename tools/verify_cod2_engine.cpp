@@ -138,16 +138,21 @@ static const dheader_t* g_hdr = nullptr;
 static const uint8_t* GetLump(int type, size_t elemSize, int& count) {
     uint32_t ofs = g_hdr->lumps[type].fileofs;
     uint32_t len = g_hdr->lumps[type].filelen;
+    // Exact retail CoD2 1.3 R_GetLumpElemCount checks (ofs < 4) & (ofs + len > fileSize) EVEN when len == 0!
+    if (ofs < 4) {
+        fprintf(stderr, "FATAL: LoadMap: funny lump offset on lump %d (ofs=%u < 4)\n", type, ofs);
+        exit(1);
+    }
+    if (ofs + len > g_buf.size()) {
+        fprintf(stderr, "FATAL: LoadMap: lump %d extends past end of file (%u + %u > %zu)\n", type, ofs, len, g_buf.size());
+        exit(1);
+    }
     if (len == 0) {
         count = 0;
         return nullptr;
     }
-    if (ofs + len > g_buf.size()) {
-        fprintf(stderr, "FATAL: lump %d extends past EOF (%u + %u > %zu)\n", type, ofs, len, g_buf.size());
-        exit(1);
-    }
     if (len % elemSize != 0) {
-        fprintf(stderr, "FATAL: lump %d funny size (%u %% %zu != 0)\n", type, len, elemSize);
+        fprintf(stderr, "FATAL: LoadMap: lump %d funny size (%u %% %zu != 0)\n", type, len, elemSize);
         exit(1);
     }
     count = (int)(len / elemSize);
@@ -441,8 +446,16 @@ int main(int argc, char** argv) {
     const auto* indices = (const uint16_t*)GetLump(9, sizeof(uint16_t), idxCount);
     GetLump(10, sizeof(DiskGfxCullGroup), cgCount);
     GetLump(11, sizeof(int32_t), cgiCount);
+    int pvCount = 0, occCount = 0, occPlCount = 0, occEdCount = 0, occIdxCount = 0, portalCount = 0;
+    GetLump(17, 12, pvCount);
+    GetLump(18, 20, occCount);
+    GetLump(19, 4, occPlCount);
+    GetLump(20, 4, occEdCount);
+    GetLump(21, 2, occIdxCount);
     GetLump(22, sizeof(DiskGfxAabbTree), aabbCount);
     const auto* cells = (const DiskGfxCellV14*)GetLump(23, sizeof(DiskGfxCellV14), cellCount);
+    GetLump(24, 16, portalCount);
+    (void)planes; (void)pvCount; (void)occCount; (void)occPlCount; (void)occEdCount; (void)occIdxCount; (void)portalCount;
     assert(soupCount > 0 && vertCount > 0 && idxCount > 0 && cellCount == 1 && aabbCount >= 1);
     assert((cgCount == 0 && cgiCount == 0 && cells[0].cullGroupCount == 0) || (cgCount > 0 && cgiCount > 0));
 

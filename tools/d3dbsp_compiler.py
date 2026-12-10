@@ -1446,11 +1446,11 @@ class CoD2MapBuilder:
 
         for l_idx in range(LUMP_COUNT):
             data = lumps_map.get(l_idx, b"")
-            if not data:
-                lump_dir.append(struct.pack("<II", 0, 0))
-            else:
-                # CoD2 lump_t: { uint32 filelen; uint32 fileofs; }
-                lump_dir.append(struct.pack("<II", len(data), cur_ofs))
+            # CoD2 1.3 lump_t: { uint32 filelen; uint32 fileofs; }
+            # CRITICAL: Retail CoD2 1.3 R_GetLumpElemCount() enforces (lump->fileofs >= 4)
+            # EVEN WHEN filelen == 0 ("LoadMap: funny lump offset")! Always emit cur_ofs >= 320.
+            lump_dir.append(struct.pack("<II", len(data), cur_ofs))
+            if data:
                 payload_chunks.append(data)
                 cur_ofs += len(data)
                 pad = (4 - (cur_ofs % 4)) % 4

@@ -185,8 +185,12 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
     if "v_ironfence01" in used_mats:
         errors.append("ALPHA-CUTOUT BUG: 'v_ironfence01' used on solid 3D bars (replace with opaque 'duhoc_metal_bunkertrim')!")
 
-    # Verify BSP DiskGfxVertex UVs, lightmap coords, normals, tangent/binormal, 100% CW winding & LightGrid
+    # Verify BSP lump directory offsets (retail CoD2 1.3 R_GetLumpElemCount requires fileofs >= 4 even when len == 0!)
     bsp = open(BSP_PATH, "rb").read()
+    for l_idx in range(39):
+        ll, lo = struct.unpack_from("<II", bsp, 8 + l_idx * 8)
+        if lo < 4 or lo + ll > len(bsp) or (lo % 4) != 0:
+            errors.append(f"FUNNY LUMP OFFSET on lump {l_idx}: len={ll}, ofs={lo}, filesize={len(bsp)}")
     m_len, m_ofs   = struct.unpack_from("<II", bsp, 8 + 0 * 8)  # LUMP_MATERIALS = 0
     lg_len, lg_ofs = struct.unpack_from("<II", bsp, 8 + 2 * 8)  # LUMP_LIGHTGRIDENTRIES = 2
     lc_len, lc_ofs = struct.unpack_from("<II", bsp, 8 + 3 * 8)  # LUMP_LIGHTGRIDCOLORS = 3
