@@ -758,7 +758,7 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
 
     # Interior Props & Warm Point Lights
     m.add_misc_model("furniture_bookshelves1", (-176, 176,   2), (0,   0, 0))
-    m.add_misc_model("furniture_duhoc_table",  ( 184, 136,   2), (0,  90, 0))
+    m.add_wooden_table(184.0, 136.0, 2.0)
     m.add_misc_model("furniture_armoire",      (-170,-220, 128), (0,   0, 0))
     m.add_misc_model("furniture_desk",         ( 196,-220, 128), (0, 180, 0))
     m.add_point_light((32.0,   0.0,  92.0), (1.0, 0.85, 0.60), 310.0)
@@ -925,4 +925,4 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
     for ly_lamp in (240.0, -240.0):
         # Octagonal/stepped stone lamp plinth on curb edge
         m.add_detail_box(314.0, ly_lamp - 10.0, 6.0, 334.0, ly_lamp + 10.0, 16.0, "budavar_palota_ashlar", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
-        m.add_misc_model("prop_streetlamp_on", (324, ly_lamp, 16), (0, 0, 0))
+        m.add_misc_model("prop_streetlamp_off", (324, ly_lamp, 16), (0, 0, 0))

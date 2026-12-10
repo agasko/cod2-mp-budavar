@@ -12,8 +12,8 @@ main()
 
 	ambientPlay("ambient_france");
 
-	// Sunny clear Budapest summer day with very light distant Danube haze
-	setExpFog(0.000045, 0.78, 0.86, 0.96, 0);
+	// Sunny clear Budapest summer day with soft atmospheric perspective matching R=4250 horizon ring
+	setExpFog(0.000050, 0.75, 0.84, 0.95, 0);
 	setcvar("r_glowbloomintensity0", "0.35");
 	setcvar("r_glowbloomintensity1", "0.35");
 	setcvar("r_glowskybleedintensity0", "0.25");

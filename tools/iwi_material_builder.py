@@ -42,18 +42,66 @@ CONTENTS_SOLID = 0x00000001
 CONTENTS_NONCOLLIDING = 0x00000004
 
 
+def _periodic_fbm(h: int, w: int, seed: int = 1, octaves: tuple[int, ...] = (4, 8, 16, 32, 64), weights: tuple[float, ...] = (0.42, 0.28, 0.16, 0.09, 0.05)) -> np.ndarray:
+    """Fast seamless periodic multi-octave noise in [0, 1] for height/color variation."""
+    rng = np.random.default_rng(seed)
+    acc = np.zeros((h, w), dtype=np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    for freq, wt in zip(octaves, weights):
+        gw = max(2, min(w, freq))
+        gh = max(2, min(h, max(2, int(round(freq * h / w)))))
+        grid = rng.uniform(0.0, 1.0, (gh, gw)).astype(np.float32)
+        fx = (xx / w) * gw
+        fy = (yy / h) * gh
+        ix0 = np.floor(fx).astype(np.int32) % gw
+        iy0 = np.floor(fy).astype(np.int32) % gh
+        ix1 = (ix0 + 1) % gw
+        iy1 = (iy0 + 1) % gh
+        tx = fx - np.floor(fx)
+        ty = fy - np.floor(fy)
+        tx = tx * tx * (3.0 - 2.0 * tx)
+        ty = ty * ty * (3.0 - 2.0 * ty)
+        c00 = grid[iy0, ix0]
+        c10 = grid[iy0, ix1]
+        c01 = grid[iy1, ix0]
+        c11 = grid[iy1, ix1]
+        val = (c00 * (1.0 - tx) + c10 * tx) * (1.0 - ty) + (c01 * (1.0 - tx) + c11 * tx) * ty
+        acc += wt * val
+    acc /= max(1e-6, sum(weights[:len(octaves)]))
+    return np.clip(acc, 0.0, 1.0)
+
+
+def bake_relief(rgb: np.ndarray, height: np.ndarray, strength: float = 0.30, ao: np.ndarray | None = None) -> Image.Image:
+    """Bakes crisp 3D Sobel/central-difference directional sunlight relief + AO onto seamless textures."""
+    h_f = height.astype(np.float32)
+    gx = 0.5 * (np.roll(h_f, -1, axis=1) - np.roll(h_f, 1, axis=1))
+    gy = 0.5 * (np.roll(h_f, -1, axis=0) - np.roll(h_f, 1, axis=0))
+    nx = -gx * 2.2
+    ny = -gy * 2.2
+    nz = np.ones_like(h_f)
+    inv_l = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+    nx *= inv_l
+    ny *= inv_l
+    nz *= inv_l
+    # Upper-left sunlight L = normalize([-0.42, -0.48, 0.77])
+    lx, ly, lz = -0.42, -0.48, 0.77
+    l_norm = (lx * lx + ly * ly + lz * lz) ** 0.5
+    lx, ly, lz = lx / l_norm, ly / l_norm, lz / l_norm
+    ndotl = nx * lx + ny * ly + nz * lz
+    shade = 1.0 + strength * (ndotl - lz)
+    if ao is not None:
+        shade = shade * ao.astype(np.float32)
+    out = rgb.astype(np.float32) * shade[:, :, None]
+    return Image.fromarray(np.clip(out, 0.0, 255.0).astype(np.uint8), "RGB")
+
+
 def make_seamless(img: Image.Image, blend_ratio: float = 0.14) -> Image.Image:
-    """Cross-blends edges smoothly so generated square textures tile without visible seams."""
+    """Cross-blends edges smoothly so generated square or rectangular textures tile without visible seams."""
     arr = np.asarray(img.convert("RGB"), dtype=np.float32)
     h, w, _ = arr.shape
     bw = max(4, int(w * blend_ratio))
     bh = max(4, int(h * blend_ratio))
 
-    # Horizontal wrap blend
-    rolled_x = np.roll(arr, w // 2, axis=1)
-    wx = np.ones((1, w, 1), dtype=np.float32)
-    ramp_x = np.linspace(0.0, 1.0, bw, dtype=np.float32)
-    # Blend near left/right borders if needed via mirror-feather
     out = arr.copy()
     for i in range(bw):
         t = 0.5 * (1.0 - i / bw)
@@ -546,6 +594,603 @@ def find_artifact_img(prefix: str) -> str:
     return matches[-1]
 
 
+# =============================================================================
+# SEAMLESS SKY-FADED 360° BUDAPEST HORIZON VISTA RING GENERATOR
+# =============================================================================
+def build_seamless_horizon_vistas() -> dict[str, Image.Image]:
+    """
+    Loads East, South, West, North vistas in clockwise compass rotation,
+    cross-blends touching 96px left/right edges cyclically around the full 360° ring,
+    applies subtle aerial haze, and smoothly dissolves the top 28% into sunny sky_toujane blue.
+    """
+    order = [
+        ("budavar_vista_east",  "vista_east_clean_pest"),
+        ("budavar_vista_south", "vista_south_clean_gellert"),
+        ("budavar_vista_west",  "vista_west_budahills_sunny"),
+        ("budavar_vista_north", "vista_north_margit_sunny"),
+    ]
+    W, H = 1024, 512
+    arrs = [
+        np.asarray(Image.open(find_artifact_img(pfx)).convert("RGB").resize((W, H), Image.Resampling.LANCZOS), dtype=np.float32)
+        for _, pfx in order
+    ]
+
+    # 1. Cyclic horizontal cross-blend between clockwise adjacent panels:
+    # East.right <-> South.left, South.right <-> West.left, West.right <-> North.left, North.right <-> East.left
+    bw = 96
+    orig = [a.copy() for a in arrs]
+    i_idx = np.arange(bw, dtype=np.float32)
+    w_blend = 0.5 * 0.5 * (1.0 + np.cos(np.pi * i_idx / bw))[None, :, None]  # 0.5 at i=0 -> 0.0 at i=bw
+    for k in range(4):
+        A = orig[k]
+        B = orig[(k + 1) % 4]
+        a_right = A[:, W - bw:W, :][:, ::-1, :]  # col 0 = W-1
+        b_left  = B[:, 0:bw, :]                  # col 0 = 0
+        mid = 0.5 * (a_right + b_left)
+        blended_a = (1.0 - w_blend) * a_right + w_blend * mid
+        blended_b = (1.0 - w_blend) * b_left  + w_blend * mid
+        arrs[k][:, W - bw:W, :] = blended_a[:, ::-1, :]
+        arrs[(k + 1) % 4][:, 0:bw, :] = blended_b
+
+    # 2. Atmospheric aerial perspective haze + top 28% smooth dissolve into sky_toujane horizon blue
+    SKY_RGB = np.array([184.0, 212.0, 242.0], dtype=np.float32)
+    HAZE_RGB = np.array([196.0, 216.0, 238.0], dtype=np.float32)
+    yy = np.arange(H, dtype=np.float32)[:, None, None]
+    t_sky = np.where(yy <= 12.0, 1.0, np.where(yy < 144.0, (np.maximum(0.0, 144.0 - yy) / (144.0 - 12.0)) ** 1.6, 0.0))
+
+    out = {}
+    for (mname, _), a in zip(order, arrs):
+        hazed = 0.86 * a + 0.14 * HAZE_RGB[None, None, :]
+        final = (1.0 - t_sky) * hazed + t_sky * SKY_RGB[None, None, :]
+        out[mname] = Image.fromarray(np.clip(final, 0.0, 255.0).astype(np.uint8), "RGB")
+    return out
+
+
+# =============================================================================
+# 25 BESPOKE RELIEF-BAKED ARCHITECTURAL & LANDSCAPE TEXTURES
+# =============================================================================
+def tex_trim_limestone() -> Image.Image:
+    W, H = 512, 256
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=11)
+    n2 = _periodic_fbm(H, W, seed=12, octaves=(16, 32, 64), weights=(0.5, 0.3, 0.2))
+    # Classical Sóskút molding bands along V (2 horizontal molding tiers + carved ogee/shadow reveals)
+    v = yy / H
+    prof = (
+        0.55
+        + 0.25 * np.sin(v * 2.0 * np.pi * 2.0)
+        + 0.12 * np.sin(v * 2.0 * np.pi * 6.0)
+        - 0.22 * np.exp(-((np.mod(v * 2.0, 1.0) - 0.12) / 0.04) ** 2)
+        - 0.22 * np.exp(-((np.mod(v * 2.0, 1.0) - 0.86) / 0.04) ** 2)
+    )
+    # Fine vertical ashlar joints (4 joints across W, staggered by row)
+    joint_x = np.abs(np.mod(xx / (W / 4.0) + 0.5 * (yy >= H / 2), 1.0) - 0.5)
+    joint_mask = np.clip((joint_x - 0.012) / 0.015, 0.0, 1.0)
+    height = 0.72 * prof + 0.18 * n1 + 0.10 * joint_mask
+    ao = 0.84 + 0.16 * joint_mask * (0.88 + 0.12 * prof)
+    base = np.zeros((H, W, 3), dtype=np.float32)
+    base[:, :, 0] = 220.0 + 18.0 * (n1 - 0.5) + 10.0 * (n2 - 0.5)
+    base[:, :, 1] = 207.0 + 16.0 * (n1 - 0.5) + 9.0 * (n2 - 0.5)
+    base[:, :, 2] = 179.0 + 14.0 * (n1 - 0.5) + 8.0 * (n2 - 0.5)
+    return bake_relief(base, height * 2.4, strength=0.40, ao=ao)
+
+
+def tex_dark_oak() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n_grain = _periodic_fbm(H, W, seed=21, octaves=(4, 16, 64), weights=(0.35, 0.40, 0.25))
+    n_fine  = _periodic_fbm(H, W, seed=22, octaves=(8, 32, 128), weights=(0.25, 0.35, 0.40))
+    # 4 horizontal plank courses
+    row = (yy // 128).astype(np.int32)
+    row_f = np.mod(yy, 128.0)
+    seam_y = np.minimum(row_f, 128.0 - row_f)
+    end_x = np.mod(xx + row * 192.0, 512.0)
+    seam_x = np.minimum(end_x, 512.0 - end_x)
+    plank_mask = np.clip(np.minimum(seam_y / 3.0, seam_x / 3.0), 0.0, 1.0)
+    # Wood fiber rings stretched horizontally
+    ring_phase = (yy / 14.0) + 4.2 * n_grain + 0.6 * np.sin(xx * 2.0 * np.pi / 256.0 + row * 1.3)
+    rings = 0.5 + 0.5 * np.sin(ring_phase * 2.0 * np.pi)
+    row_tint = 0.90 + 0.14 * (((row * 37) % 5) / 4.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = (92.0 + 28.0 * rings + 14.0 * n_fine) * row_tint
+    rgb[:, :, 1] = (62.0 + 20.0 * rings + 10.0 * n_fine) * row_tint
+    rgb[:, :, 2] = (38.0 + 13.0 * rings +  7.0 * n_fine) * row_tint
+    height = 0.45 * plank_mask + 0.35 * rings + 0.20 * n_fine
+    ao = 0.48 + 0.52 * plank_mask
+    return bake_relief(rgb, height * 2.2, strength=0.32, ao=ao)
+
+
+def tex_wrought_iron() -> Image.Image:
+    W, H = 256, 256
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=31, octaves=(8, 16, 32, 64), weights=(0.3, 0.3, 0.25, 0.15))
+    # Hammered forge texture + subtle riveted edge strips along top/bottom
+    band = np.where((yy < 20) | (yy > H - 20), 1.0, 0.0)
+    rivet_x = (np.mod(xx, 32.0) - 16.0)
+    rivet_y = np.where(yy < 20, yy - 10.0, np.where(yy > H - 20, yy - (H - 10.0), 99.0))
+    rivet_d = np.sqrt(rivet_x ** 2 + rivet_y ** 2)
+    rivet_h = np.clip((4.5 - rivet_d) / 4.5, 0.0, 1.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 44.0 + 20.0 * n1 + 12.0 * band + 22.0 * rivet_h
+    rgb[:, :, 1] = 48.0 + 20.0 * n1 + 12.0 * band + 22.0 * rivet_h
+    rgb[:, :, 2] = 52.0 + 22.0 * n1 + 12.0 * band + 24.0 * rivet_h
+    height = 0.45 * n1 + 0.20 * band + 0.55 * rivet_h
+    ao = 0.90 + 0.10 * (1.0 - np.abs(n1 - 0.5))
+    return bake_relief(rgb, height * 2.0, strength=0.45, ao=ao)
+
+
+def tex_column_fluted() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=41)
+    # 16 vertical Doric/Corinthian flutes (concave half-round channels separated by narrow fillets)
+    flute_t = np.abs(np.cos(xx * np.pi * 16.0 / W))
+    flute_h = 1.0 - 0.65 * (flute_t ** 0.7)
+    # 2 subtle horizontal stone drum joints
+    jy = np.minimum(np.mod(yy, 256.0), 256.0 - np.mod(yy, 256.0))
+    drum_mask = np.clip(jy / 3.0, 0.0, 1.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 224.0 + 18.0 * (n1 - 0.5)
+    rgb[:, :, 1] = 212.0 + 16.0 * (n1 - 0.5)
+    rgb[:, :, 2] = 186.0 + 14.0 * (n1 - 0.5)
+    height = 0.65 * flute_h + 0.20 * drum_mask + 0.15 * n1
+    ao = (0.76 + 0.24 * (1.0 - flute_t ** 1.2)) * (0.62 + 0.38 * drum_mask)
+    return bake_relief(rgb, height * 2.5, strength=0.42, ao=ao)
+
+
+def tex_stair_tread() -> Image.Image:
+    W, H = 512, 256
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=51)
+    n2 = _periodic_fbm(H, W, seed=52, octaves=(16, 32, 64, 128), weights=(0.3, 0.3, 0.25, 0.15))
+    # Anti-slip grooved nosing strips near both horizontal edges + weathered foot-worn sheen
+    grooves = 0.5 * (np.exp(-((yy - 22.0) / 5.0) ** 2) + np.exp(-((yy - (H - 22.0)) / 5.0) ** 2))
+    grooves += 0.5 * (np.exp(-((yy - 38.0) / 4.0) ** 2) + np.exp(-((yy - (H - 38.0)) / 4.0) ** 2))
+    jx = np.minimum(np.mod(xx, 256.0), 256.0 - np.mod(xx, 256.0))
+    joint = np.clip(jx / 3.5, 0.0, 1.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 202.0 + 22.0 * (n1 - 0.5) + 10.0 * (n2 - 0.5)
+    rgb[:, :, 1] = 191.0 + 20.0 * (n1 - 0.5) +  9.0 * (n2 - 0.5)
+    rgb[:, :, 2] = 169.0 + 18.0 * (n1 - 0.5) +  8.0 * (n2 - 0.5)
+    height = 0.55 * n1 + 0.25 * joint - 0.25 * grooves
+    ao = (0.60 + 0.40 * joint) * (1.0 - 0.28 * grooves)
+    return bake_relief(rgb, height * 2.4, strength=0.35, ao=ao)
+
+
+def tex_stair_riser() -> Image.Image:
+    W, H = 512, 256
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=61)
+    jx = np.minimum(np.mod(xx + 128.0, 256.0), 256.0 - np.mod(xx + 128.0, 256.0))
+    joint = np.clip(jx / 3.5, 0.0, 1.0)
+    # Shadowed top shadow lip under the step nosing + horizontal dressed stone striations
+    top_lip = np.clip(yy / 42.0, 0.45, 1.0)
+    chisel = 0.5 + 0.5 * np.sin(yy * 2.0 * np.pi / 32.0 + 2.0 * n1)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 186.0 + 20.0 * (n1 - 0.5)
+    rgb[:, :, 1] = 175.0 + 18.0 * (n1 - 0.5)
+    rgb[:, :, 2] = 154.0 + 16.0 * (n1 - 0.5)
+    height = 0.50 * n1 + 0.30 * joint + 0.20 * chisel
+    ao = (0.58 + 0.42 * joint) * (0.72 + 0.28 * top_lip)
+    return bake_relief(rgb, height * 2.2, strength=0.36, ao=ao)
+
+
+def tex_wood_step() -> Image.Image:
+    W, H = 512, 256
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n_grain = _periodic_fbm(H, W, seed=71, octaves=(4, 16, 64), weights=(0.35, 0.40, 0.25))
+    rings = 0.5 + 0.5 * np.sin((yy / 10.0 + 3.8 * n_grain) * 2.0 * np.pi)
+    edge_bevel = np.clip(np.minimum(yy, H - yy) / 14.0, 0.0, 1.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 132.0 + 28.0 * rings + 14.0 * n_grain
+    rgb[:, :, 1] =  88.0 + 20.0 * rings + 10.0 * n_grain
+    rgb[:, :, 2] =  48.0 + 12.0 * rings +  6.0 * n_grain
+    height = 0.55 * edge_bevel + 0.45 * rings
+    ao = 0.72 + 0.28 * edge_bevel
+    return bake_relief(rgb, height * 2.0, strength=0.28, ao=ao)
+
+
+def tex_gothic_ashlar() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=81)
+    n2 = _periodic_fbm(H, W, seed=82, octaves=(16, 32, 64), weights=(0.45, 0.35, 0.20))
+    # 8 courses of Matthias Church Gothic carved limestone ashlar blocks
+    ch = H / 8.0
+    bw = W / 4.0
+    row = np.floor(yy / ch).astype(np.int32)
+    col = np.floor(np.mod(xx + (row % 2) * (bw * 0.5), W) / bw).astype(np.int32)
+    ly = np.mod(yy, ch)
+    lx = np.mod(xx + (row % 2) * (bw * 0.5), bw)
+    dist_edge = np.minimum(np.minimum(lx, bw - lx), np.minimum(ly, ch - ly))
+    mortar = np.clip(dist_edge / 4.5, 0.0, 1.0)
+    rng = np.random.default_rng(83)
+    btint = rng.uniform(0.86, 1.12, (8, 4, 3)).astype(np.float32)
+    block_col = btint[row % 8, col % 4]
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 204.0 * block_col[:, :, 0] + 18.0 * (n2 - 0.5)
+    rgb[:, :, 1] = 192.0 * block_col[:, :, 1] + 16.0 * (n2 - 0.5)
+    rgb[:, :, 2] = 166.0 * block_col[:, :, 2] + 14.0 * (n2 - 0.5)
+    mortar_rgb = np.array([142.0, 134.0, 118.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * mortar[:, :, None] + mortar_rgb * (1.0 - mortar[:, :, None])
+    height = 0.65 * np.clip(dist_edge / 7.0, 0.0, 1.0) + 0.25 * n1 + 0.10 * n2
+    ao = 0.65 + 0.35 * mortar
+    return bake_relief(rgb, height * 2.6, strength=0.38, ao=ao)
+
+
+def tex_cliff_rock() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=91, octaves=(4, 8, 16, 32, 64), weights=(0.35, 0.28, 0.18, 0.12, 0.07))
+    n2 = _periodic_fbm(H, W, seed=92, octaves=(8, 16, 32, 64), weights=(0.30, 0.30, 0.25, 0.15))
+    # Stratified Buda/Gellért white-grey dolomite rock bedding + fracture crevices
+    strata = 0.5 + 0.5 * np.sin(yy * 2.0 * np.pi / 42.0 + 4.5 * n1)
+    ridge = 1.0 - np.abs(2.0 * n2 - 1.0)
+    height = 0.45 * n1 + 0.30 * ridge + 0.25 * strata
+    ao = 0.62 + 0.38 * np.clip(ridge, 0.0, 1.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 148.0 + 42.0 * strata + 24.0 * (n1 - 0.5)
+    rgb[:, :, 1] = 142.0 + 38.0 * strata + 22.0 * (n1 - 0.5)
+    rgb[:, :, 2] = 130.0 + 34.0 * strata + 20.0 * (n1 - 0.5)
+    return bake_relief(rgb, height * 3.0, strength=0.48, ao=ao)
+
+
+def tex_copper_slate() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=101)
+    # Diamond/scale copper roof sheets with verdigris green-turquoise patina
+    u = np.mod((xx + yy) / 64.0, 1.0)
+    v = np.mod((xx - yy + 512.0) / 64.0, 1.0)
+    edge = np.minimum(np.minimum(u, 1.0 - u), np.minimum(v, 1.0 - v))
+    seam = np.clip(edge / 0.08, 0.0, 1.0)
+    patina = np.clip(0.35 + 0.65 * n1, 0.0, 1.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 66.0 + 38.0 * patina
+    rgb[:, :, 1] = 104.0 + 52.0 * patina
+    rgb[:, :, 2] = 98.0 + 40.0 * patina
+    height = 0.70 * seam + 0.30 * n1
+    ao = 0.62 + 0.38 * seam
+    return bake_relief(rgb, height * 2.2, strength=0.38, ao=ao)
+
+
+def tex_terracotta_roof() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=111)
+    # 8 rows x 8 cols of Buda clay beaver-tail roof tiles (hódfarkú cserép)
+    rows, cols = 8, 8
+    rh, cw = H / rows, W / cols
+    r = np.floor(yy / rh).astype(np.int32)
+    sx = np.mod(xx + (r % 2) * (cw * 0.5), W)
+    c = np.floor(sx / cw).astype(np.int32)
+    lx = np.mod(sx, cw) / cw
+    ly = np.mod(yy, rh) / rh
+    # Vertical tile overlap + rounded lower bottom overlap shadow
+    arch = 0.16 * np.sin(np.clip(lx, 0.0, 1.0) * np.pi)
+    tab_shadow = np.clip((ly - (0.04 + 0.12 * arch)) / 0.16, 0.0, 1.0)
+    side_gap = np.clip(np.minimum(lx, 1.0 - lx) / 0.08, 0.0, 1.0)
+    rng = np.random.default_rng(112)
+    ttint = rng.uniform(0.84, 1.15, (rows, cols)).astype(np.float32)
+    t_var = ttint[r % rows, c % cols]
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = (176.0 * t_var + 24.0 * (n1 - 0.5))
+    rgb[:, :, 1] = ( 86.0 * t_var + 16.0 * (n1 - 0.5))
+    rgb[:, :, 2] = ( 56.0 * t_var + 12.0 * (n1 - 0.5))
+    # Subtle moss/weathering on some tiles
+    moss = np.clip((n1 - 0.68) / 0.32, 0.0, 1.0) * 0.25
+    rgb[:, :, 0] = rgb[:, :, 0] * (1.0 - moss) + 92.0 * moss
+    rgb[:, :, 1] = rgb[:, :, 1] * (1.0 - moss) + 104.0 * moss
+    rgb[:, :, 2] = rgb[:, :, 2] * (1.0 - moss) + 64.0 * moss
+    height = (1.0 - ly * 0.65) * 0.65 * side_gap + 0.20 * n1 + 0.15 * tab_shadow
+    ao = (0.58 + 0.42 * tab_shadow) * (0.72 + 0.28 * side_gap)
+    return bake_relief(rgb, height * 2.8, strength=0.44, ao=ao)
+
+
+def tex_baroque_stucco(warm_ochre: bool = True) -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    seed = 121 if warm_ochre else 125
+    n1 = _periodic_fbm(H, W, seed=seed)
+    n2 = _periodic_fbm(H, W, seed=seed + 1, octaves=(16, 32, 64, 128), weights=(0.3, 0.3, 0.25, 0.15))
+    # Subtle Baroque stucco panel rustication grooves (2 courses per tile)
+    gy = np.minimum(np.mod(yy, 256.0), 256.0 - np.mod(yy, 256.0))
+    groove = np.clip(gy / 5.0, 0.0, 1.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    if warm_ochre:
+        # Maria-Theresa golden ochre
+        rgb[:, :, 0] = 222.0 + 22.0 * (n1 - 0.5) + 10.0 * (n2 - 0.5)
+        rgb[:, :, 1] = 184.0 + 20.0 * (n1 - 0.5) +  9.0 * (n2 - 0.5)
+        rgb[:, :, 2] = 104.0 + 16.0 * (n1 - 0.5) +  8.0 * (n2 - 0.5)
+    else:
+        # Warm Buda ivory cream stucco
+        rgb[:, :, 0] = 228.0 + 18.0 * (n1 - 0.5) + 10.0 * (n2 - 0.5)
+        rgb[:, :, 1] = 216.0 + 18.0 * (n1 - 0.5) +  9.0 * (n2 - 0.5)
+        rgb[:, :, 2] = 188.0 + 16.0 * (n1 - 0.5) +  8.0 * (n2 - 0.5)
+    height = 0.55 * n2 + 0.25 * n1 + 0.20 * groove
+    ao = 0.80 + 0.20 * groove
+    return bake_relief(rgb, height * 2.0, strength=0.30, ao=ao)
+
+
+def tex_castle_brick() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=131)
+    n2 = _periodic_fbm(H, W, seed=132, octaves=(16, 32, 64, 128), weights=(0.3, 0.3, 0.25, 0.15))
+    rows, cols = 16, 8
+    rh, cw = H / rows, W / cols
+    r = np.floor(yy / rh).astype(np.int32)
+    sx = np.mod(xx + (r % 2) * (cw * 0.5), W)
+    c = np.floor(sx / cw).astype(np.int32)
+    lx = np.mod(sx, cw)
+    ly = np.mod(yy, rh)
+    dist_e = np.minimum(np.minimum(lx, cw - lx), np.minimum(ly, rh - ly))
+    mortar = np.clip((dist_e - 1.5) / 3.5, 0.0, 1.0)
+    rng = np.random.default_rng(133)
+    btint = rng.uniform(0.78, 1.16, (rows, cols)).astype(np.float32)
+    bv = btint[r % rows, c % cols]
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 148.0 * bv + 18.0 * (n2 - 0.5)
+    rgb[:, :, 1] =  76.0 * bv + 12.0 * (n2 - 0.5)
+    rgb[:, :, 2] =  58.0 * bv + 10.0 * (n2 - 0.5)
+    mortar_col = np.array([178.0, 170.0, 152.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * mortar[:, :, None] + mortar_col * (1.0 - mortar[:, :, None])
+    height = 0.65 * mortar + 0.20 * n1 + 0.15 * n2
+    ao = 0.62 + 0.38 * mortar
+    return bake_relief(rgb, height * 2.4, strength=0.38, ao=ao)
+
+
+def tex_window_dark() -> Image.Image:
+    W, H = 256, 256
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    # 4x4 leaded casement window panes + diagonal sunny sky reflection
+    gx = np.minimum(np.mod(xx, 64.0), 64.0 - np.mod(xx, 64.0))
+    gy = np.minimum(np.mod(yy, 64.0), 64.0 - np.mod(yy, 64.0))
+    frame = (np.minimum(gx, gy) < 4.5).astype(np.float32)
+    outer_frame = ((xx < 10) | (xx > W - 10) | (yy < 10) | (yy > H - 10)).astype(np.float32)
+    bar = np.maximum(frame, outer_frame)
+    # Soft diagonal sky glint per pane
+    px = np.mod(xx, 64.0) / 64.0
+    py = np.mod(yy, 64.0) / 64.0
+    glint = np.clip(1.0 - np.abs(px + py - 0.85) * 2.2, 0.0, 1.0) ** 2 * 0.45
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 24.0 + 48.0 * glint
+    rgb[:, :, 1] = 36.0 + 62.0 * glint
+    rgb[:, :, 2] = 50.0 + 78.0 * glint
+    bar_rgb = np.array([58.0, 48.0, 38.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * (1.0 - bar[:, :, None]) + bar_rgb * bar[:, :, None]
+    height = bar * 1.4 + (1.0 - bar) * 0.1
+    ao = 1.0 - 0.25 * (1.0 - np.clip(np.minimum(gx, gy) / 8.0, 0.0, 1.0))
+    return bake_relief(rgb, height, strength=0.35, ao=ao)
+
+
+def tex_stained_glass() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=141)
+    # Neo-Gothic Matthias Church diamond quarries + Gothic medallion band + thick dark lead cames
+    u = (xx + yy) / 48.0
+    v = (xx - yy + 512.0) / 48.0
+    du = np.minimum(np.mod(u, 1.0), 1.0 - np.mod(u, 1.0))
+    dv = np.minimum(np.mod(v, 1.0), 1.0 - np.mod(v, 1.0))
+    lead_diamond = (np.minimum(du, dv) < 0.08).astype(np.float32)
+    cx, cy = xx - 256.0, yy - 256.0
+    rad = np.sqrt(cx ** 2 + cy ** 2)
+    ang = np.arctan2(cy, cx)
+    ring_lead = ((np.abs(rad - 110.0) < 5.0) | (np.abs(rad - 180.0) < 6.0)).astype(np.float32)
+    spoke_lead = ((rad < 180.0) & (np.abs(np.sin(ang * 6.0)) < 0.07)).astype(np.float32)
+    lead = np.maximum(lead_diamond, np.maximum(ring_lead, spoke_lead))
+    # Jewel palette: cobalt, ruby, emerald, amber
+    cell_id = (np.floor(u).astype(np.int32) * 7 + np.floor(v).astype(np.int32) * 13) % 4
+    pal = np.array([
+        [ 44.0,  96.0, 196.0],  # cobalt blue
+        [188.0,  42.0,  44.0],  # ruby crimson
+        [224.0, 174.0,  52.0],  # amber gold
+        [ 48.0, 148.0,  96.0],  # emerald green
+    ], dtype=np.float32)
+    rgb = pal[cell_id] * (0.85 + 0.30 * n1[:, :, None])
+    # Warm golden rose center
+    rose_mask = (rad < 110.0)[:, :, None]
+    rose_col = np.array([236.0, 188.0, 68.0], dtype=np.float32)[None, None, :] * (0.85 + 0.25 * n1[:, :, None])
+    rgb = np.where(rose_mask, rose_col, rgb)
+    lead_col = np.array([26.0, 26.0, 30.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * (1.0 - lead[:, :, None]) + lead_col * lead[:, :, None]
+    height = 0.2 * (1.0 - lead) + 0.9 * lead
+    return bake_relief(rgb, height * 1.8, strength=0.30)
+
+
+def tex_paving_flagstone() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=151)
+    n2 = _periodic_fbm(H, W, seed=152, octaves=(16, 32, 64), weights=(0.4, 0.35, 0.25))
+    rows, cols = 4, 4
+    rh, cw = H / rows, W / cols
+    r = np.floor(yy / rh).astype(np.int32)
+    sx = np.mod(xx + (r % 2) * (cw * 0.5), W)
+    c = np.floor(sx / cw).astype(np.int32)
+    lx = np.mod(sx, cw)
+    ly = np.mod(yy, rh)
+    dist_e = np.minimum(np.minimum(lx, cw - lx), np.minimum(ly, rh - ly))
+    grout = np.clip((dist_e - 1.5) / 5.0, 0.0, 1.0)
+    rng = np.random.default_rng(153)
+    stint = rng.uniform(0.86, 1.12, (rows, cols)).astype(np.float32)
+    sv = stint[r % rows, c % cols]
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 178.0 * sv + 20.0 * (n1 - 0.5)
+    rgb[:, :, 1] = 172.0 * sv + 19.0 * (n1 - 0.5)
+    rgb[:, :, 2] = 158.0 * sv + 18.0 * (n1 - 0.5)
+    grout_col = np.array([112.0, 108.0, 100.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * grout[:, :, None] + grout_col * (1.0 - grout[:, :, None])
+    height = 0.65 * grout + 0.22 * n1 + 0.13 * n2
+    ao = 0.64 + 0.36 * grout
+    return bake_relief(rgb, height * 2.4, strength=0.34, ao=ao)
+
+
+def tex_marble_checker() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=161)
+    u = (xx + yy) / 128.0
+    v = (xx - yy + 512.0) / 128.0
+    du = np.minimum(np.mod(u, 1.0), 1.0 - np.mod(u, 1.0))
+    dv = np.minimum(np.mod(v, 1.0), 1.0 - np.mod(v, 1.0))
+    grout = np.clip(np.minimum(du, dv) / 0.035, 0.0, 1.0)
+    checker = (np.floor(u).astype(np.int32) + np.floor(v).astype(np.int32)) % 2
+    vein = np.clip(1.0 - np.abs(np.sin((xx + 1.4 * yy) * 0.035 + 4.0 * n1)) * 4.0, 0.0, 1.0)
+    red_marble = np.array([138.0, 56.0, 50.0], dtype=np.float32)[None, None, :] + vein[:, :, None] * 48.0
+    cream_stone = np.array([224.0, 214.0, 192.0], dtype=np.float32)[None, None, :] - vein[:, :, None] * 24.0
+    rgb = np.where((checker == 0)[:, :, None], red_marble, cream_stone) + 12.0 * (n1[:, :, None] - 0.5)
+    grout_col = np.array([144.0, 138.0, 128.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * grout[:, :, None] + grout_col * (1.0 - grout[:, :, None])
+    height = 0.70 * grout + 0.30 * n1
+    ao = 0.72 + 0.28 * grout
+    return bake_relief(rgb, height * 1.8, strength=0.25, ao=ao)
+
+
+def tex_royal_carpet() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=171, octaves=(8, 32, 128), weights=(0.3, 0.35, 0.35))
+    weave = 0.5 * (np.sin(xx * np.pi / 4.0) * np.sin(yy * np.pi / 4.0))
+    # Ornamental gold diamond filigree & border stripes
+    border = ((xx < 34) | (xx > W - 34) | (yy < 34) | (yy > H - 34)).astype(np.float32)
+    inner_gold = ((np.abs(xx - 44) < 5) | (np.abs(xx - (W - 44)) < 5) | (np.abs(yy - 44) < 5) | (np.abs(yy - (H - 44)) < 5)).astype(np.float32)
+    mot = ((np.abs(np.cos(xx * np.pi / 64.0) * np.cos(yy * np.pi / 64.0)) > 0.62)).astype(np.float32)
+    gold = np.maximum(inner_gold, mot * 0.65)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 136.0 + 18.0 * (n1 - 0.5) + 8.0 * weave
+    rgb[:, :, 1] =  24.0 +  8.0 * (n1 - 0.5)
+    rgb[:, :, 2] =  28.0 +  8.0 * (n1 - 0.5)
+    navy = np.array([32.0, 38.0, 68.0], dtype=np.float32)[None, None, :]
+    rgb = np.where((border > 0.5)[:, :, None], navy, rgb)
+    gold_col = np.array([210.0, 172.0, 76.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * (1.0 - gold[:, :, None]) + gold_col * gold[:, :, None]
+    height = 0.50 * gold + 0.30 * n1 + 0.20 * weave
+    return bake_relief(rgb, height * 1.5, strength=0.28)
+
+
+def tex_damask_wall() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=181)
+    # 19th-century cream & gold vertical striped floral damask parlour wallpaper
+    stripe = 0.5 + 0.5 * np.cos(xx * 2.0 * np.pi / 64.0)
+    med = np.exp(-(((np.mod(xx, 128.0) - 64.0) / 24.0) ** 2 + ((np.mod(yy, 128.0) - 64.0) / 32.0) ** 2))
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 224.0 - 16.0 * stripe + 12.0 * med + 8.0 * (n1 - 0.5)
+    rgb[:, :, 1] = 210.0 - 16.0 * stripe + 10.0 * med + 8.0 * (n1 - 0.5)
+    rgb[:, :, 2] = 172.0 - 20.0 * stripe - 12.0 * med + 7.0 * (n1 - 0.5)
+    height = 0.50 * med + 0.30 * stripe + 0.20 * n1
+    return bake_relief(rgb, height * 1.6, strength=0.25)
+
+
+def tex_zsolnay_hearth() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=191)
+    lx = np.mod(xx, 128.0) / 128.0
+    ly = np.mod(yy, 128.0) / 128.0
+    dist_e = np.minimum(np.minimum(lx, 1.0 - lx), np.minimum(ly, 1.0 - ly))
+    grout = np.clip(dist_e / 0.04, 0.0, 1.0)
+    cx, cy = lx - 0.5, ly - 0.5
+    rad = np.sqrt(cx ** 2 + cy ** 2)
+    rosette = np.clip(1.0 - rad / 0.34, 0.0, 1.0)
+    ring = (np.abs(rad - 0.32) < 0.04).astype(np.float32)
+    # Zsolnay glazed turquoise-emerald pyrogranite + eosin gold rosette
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 44.0 + 132.0 * rosette + 96.0 * ring + 14.0 * (n1 - 0.5)
+    rgb[:, :, 1] = 118.0 + 54.0 * rosette + 48.0 * ring + 12.0 * (n1 - 0.5)
+    rgb[:, :, 2] = 98.0 - 36.0 * rosette - 42.0 * ring + 10.0 * (n1 - 0.5)
+    grout_col = np.array([154.0, 146.0, 130.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * grout[:, :, None] + grout_col * (1.0 - grout[:, :, None])
+    height = 0.50 * grout + 0.35 * rosette + 0.15 * ring
+    ao = 0.65 + 0.35 * grout
+    return bake_relief(rgb, height * 2.2, strength=0.35, ao=ao)
+
+
+def tex_coffered_ceiling() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=201)
+    # 2x2 Neo-Classical recessed plaster ceiling coffers with stepped molding frames
+    lx = np.abs(np.mod(xx, 256.0) - 128.0) / 128.0
+    ly = np.abs(np.mod(yy, 256.0) - 128.0) / 128.0
+    m = np.maximum(lx, ly)
+    step_h = np.where(m > 0.80, 1.0, np.where(m > 0.68, 0.65, np.where(m > 0.60, 0.35, 0.15)))
+    rad = np.sqrt(lx ** 2 + ly ** 2)
+    boss = np.clip((0.26 - rad) / 0.26, 0.0, 1.0) * 0.55
+    height = step_h + boss + 0.08 * n1
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 226.0 - 16.0 * (1.0 - step_h) + 12.0 * boss + 8.0 * (n1 - 0.5)
+    rgb[:, :, 1] = 218.0 - 16.0 * (1.0 - step_h) + 10.0 * boss + 8.0 * (n1 - 0.5)
+    rgb[:, :, 2] = 198.0 - 18.0 * (1.0 - step_h) +  6.0 * boss + 8.0 * (n1 - 0.5)
+    ao = 0.78 + 0.22 * step_h
+    return bake_relief(rgb, height * 2.6, strength=0.38, ao=ao)
+
+
+def tex_park_grass() -> Image.Image:
+    W, H = 512, 512
+    n1 = _periodic_fbm(H, W, seed=211, octaves=(4, 8, 16, 32, 64), weights=(0.35, 0.28, 0.18, 0.12, 0.07))
+    n2 = _periodic_fbm(H, W, seed=212, octaves=(32, 64, 128, 256), weights=(0.25, 0.30, 0.25, 0.20))
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] =  74.0 + 34.0 * n1 + 22.0 * (n2 - 0.5)
+    rgb[:, :, 1] = 114.0 + 38.0 * n1 + 26.0 * (n2 - 0.5)
+    rgb[:, :, 2] =  52.0 + 18.0 * n1 + 14.0 * (n2 - 0.5)
+    height = 0.40 * n1 + 0.60 * n2
+    ao = 0.80 + 0.20 * n2
+    return bake_relief(rgb, height * 2.2, strength=0.32, ao=ao)
+
+
+def tex_danube_water() -> Image.Image:
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=221, octaves=(4, 8, 16, 32), weights=(0.35, 0.30, 0.20, 0.15))
+    # Gentle sunlit Danube river ripples flowing along Y
+    w1 = np.sin(xx * 2.0 * np.pi / 64.0 + yy * 2.0 * np.pi / 128.0 + 3.2 * n1)
+    w2 = np.sin(-xx * 2.0 * np.pi / 42.7 + yy * 2.0 * np.pi / 85.3 + 2.4 * n1)
+    wave = 0.5 + 0.28 * w1 + 0.22 * w2
+    glint = np.clip((wave - 0.72) / 0.28, 0.0, 1.0) ** 2
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] =  44.0 + 26.0 * wave + 115.0 * glint
+    rgb[:, :, 1] = 104.0 + 32.0 * wave +  98.0 * glint
+    rgb[:, :, 2] = 132.0 + 34.0 * wave +  76.0 * glint
+    return bake_relief(rgb, wave * 1.8, strength=0.35)
+
+
+def tex_city_facade() -> Image.Image:
+    """19th-century Budapest Pest / Víziváros 4-story historic apartment & palace facade atlas."""
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=231)
+    # 4 stories x 4 window bays (128x128 per bay)
+    story = np.floor(yy / 128.0).astype(np.int32)
+    lx = np.mod(xx, 128.0)
+    ly = np.mod(yy, 128.0)
+    # Recessed window pane inside each 128x128 bay: X in [34..94], Y in [26..102]
+    in_win = (lx >= 34.0) & (lx <= 94.0) & (ly >= 26.0) & (ly <= 102.0)
+    in_sill = (lx >= 28.0) & (lx <= 100.0) & (ly >= 102.0) & (ly <= 112.0)
+    in_lintel = (lx >= 28.0) & (lx <= 100.0) & (ly >= 14.0) & (ly <= 26.0)
+    cornice = (ly < 8.0)
+    pilaster = (lx < 12.0) | (lx > 116.0)
+    # Warm Pest limestone & ochre stucco wall tones
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 208.0 + 18.0 * (n1 - 0.5) - 10.0 * (story % 2)
+    rgb[:, :, 1] = 186.0 + 16.0 * (n1 - 0.5) -  8.0 * (story % 2)
+    rgb[:, :, 2] = 138.0 + 14.0 * (n1 - 0.5) -  6.0 * (story % 2)
+    # Moulded stone trims
+    trim_col = np.array([224.0, 214.0, 192.0], dtype=np.float32)[None, None, :]
+    trim_mask = (in_sill | in_lintel | cornice | pilaster)[:, :, None]
+    rgb = np.where(trim_mask, trim_col + 10.0 * (n1[:, :, None] - 0.5), rgb)
+    # Window glass & dark muntin crossbars
+    muntin = (np.abs(lx - 64.0) < 3.0) | (np.abs(ly - 64.0) < 3.0)
+    win_col = np.where(muntin[:, :, None], np.array([62.0, 52.0, 42.0])[None, None, :], np.array([34.0, 48.0, 66.0])[None, None, :])
+    rgb = np.where(in_win[:, :, None], win_col, rgb)
+    height = 0.55 - 0.45 * in_win.astype(np.float32) + 0.30 * in_lintel + 0.25 * cornice + 0.15 * pilaster + 0.10 * n1
+    ao = 1.0 - 0.22 * in_win.astype(np.float32)
+    return bake_relief(rgb, height * 2.4, strength=0.38, ao=ao)
+
+
 def main():
     img_out = os.path.join(BUILD_ROOT, "images")
     mat_out = os.path.join(BUILD_ROOT, "materials")
@@ -555,9 +1200,9 @@ def main():
 
     manifest = []
 
-    def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale, cull_none=False):
+    def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale, cull_none=False, seam_blend=False):
         resized = pil_img.convert("RGB").resize(size, Image.Resampling.LANCZOS)
-        if mipmapped and not clamp and size[0] == size[1]:
+        if mipmapped and not clamp and seam_blend:
             resized = make_seamless(resized)
         iwi_path = os.path.join(img_out, f"{mat_name}.iwi")
         iwi_bytes = write_iwi_v5(resized, iwi_path, mipmapped=mipmapped, clamp=clamp)
@@ -566,7 +1211,6 @@ def main():
             kind=mat_kind, surface_flags=surf_flag, contents=contents, tex_scale=tex_scale,
             clamp=clamp, cull_none=cull_none,
         )
-        # Also save web preview JPEG
         web_size = (min(size[0], 512), min(size[1], 512))
         resized.resize(web_size, Image.Resampling.LANCZOS).save(
             os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
@@ -574,16 +1218,10 @@ def main():
         manifest.append((mat_name, size, iwi_bytes, mat_bytes))
         print(f"[OK] {mat_name:28s} {size[0]}x{size[1]} clamp={int(clamp)} cull_none={int(cull_none)} -> IWi={iwi_bytes//1024:4d} KB, Mat={mat_bytes:3d} B")
 
-    # 1. Four Sunny 1943 Budapest Panorama Vistas (1024x512, clamped)
-    vistas = [
-        ("budavar_vista_east",  "vista_east_clean_pest"),
-        ("budavar_vista_north", "vista_north_margit_sunny"),
-        ("budavar_vista_south", "vista_south_clean_gellert"),
-        ("budavar_vista_west",  "vista_west_budahills_sunny"),
-    ]
-    for mname, prefix in vistas:
-        src = Image.open(find_artifact_img(prefix))
-        build_entry(mname, src, (1024, 512), False, True, "world_opaque", SURF_DEFAULT, CONTENTS_SOLID, (1024, 512))
+    # 1. Four Seamless Sky-Faded Sunny 1943 Budapest Horizon Vistas (1024x512, mipmapped + clamped)
+    vista_imgs = build_seamless_horizon_vistas()
+    for mname, img in vista_imgs.items():
+        build_entry(mname, img, (1024, 512), True, True, "world_opaque", SURF_DEFAULT, CONTENTS_SOLID, (1024, 512))
 
     # 2. Six Seamless Photorealistic Budapest Architectural Textures (512x512, mipmapped)
     arch_tex = [
@@ -596,18 +1234,49 @@ def main():
     ]
     for mname, prefix, sflag, tscale in arch_tex:
         src = Image.open(find_artifact_img(prefix))
-        build_entry(mname, src, (512, 512), True, False, "world_opaque", sflag, CONTENTS_SOLID, tscale)
+        build_entry(mname, src, (512, 512), True, False, "world_opaque", sflag, CONTENTS_SOLID, tscale, seam_blend=True)
 
-    # 3. Authentic 1943 Hungarian Street Posters & District I Enamel Street Signs
+    # 3. 25 Relief-Baked Custom Budapest Architectural & Landscape Materials (100% Zero Stock Dependencies!)
+    procedural_specs = [
+        ("budavar_trim_limestone",   tex_trim_limestone(),          (512, 256), SURF_ROCK,    (128, 64)),
+        ("budavar_dark_oak",         tex_dark_oak(),                (512, 512), SURF_WOOD,    (128, 128)),
+        ("budavar_wrought_iron",     tex_wrought_iron(),            (256, 256), SURF_METAL,   (64, 64)),
+        ("budavar_column_fluted",    tex_column_fluted(),           (512, 512), SURF_ROCK,    (128, 128)),
+        ("budavar_stair_tread",      tex_stair_tread(),             (512, 256), SURF_ROCK,    (128, 64)),
+        ("budavar_stair_riser",      tex_stair_riser(),             (512, 256), SURF_ROCK,    (128, 64)),
+        ("budavar_wood_step",        tex_wood_step(),               (512, 256), SURF_WOOD,    (128, 64)),
+        ("budavar_gothic_ashlar",    tex_gothic_ashlar(),           (512, 512), SURF_ROCK,    (192, 192)),
+        ("budavar_cliff_rock",       tex_cliff_rock(),              (512, 512), SURF_ROCK,    (256, 256)),
+        ("budavar_copper_slate",     tex_copper_slate(),            (512, 512), SURF_METAL,   (128, 128)),
+        ("budavar_terracotta_roof",  tex_terracotta_roof(),         (512, 512), SURF_BRICK,   (128, 128)),
+        ("budavar_baroque_ochre",    tex_baroque_stucco(True),      (512, 512), SURF_PLASTER, (192, 192)),
+        ("budavar_baroque_cream",    tex_baroque_stucco(False),     (512, 512), SURF_PLASTER, (192, 192)),
+        ("budavar_castle_brick",     tex_castle_brick(),            (512, 512), SURF_BRICK,   (128, 128)),
+        ("budavar_window_dark",      tex_window_dark(),             (256, 256), SURF_GLASS,   (64, 64)),
+        ("budavar_stained_glass",    tex_stained_glass(),           (512, 512), SURF_GLASS,   (128, 128)),
+        ("budavar_paving_flagstone", tex_paving_flagstone(),        (512, 512), SURF_ROCK,    (160, 160)),
+        ("budavar_marble_checker",   tex_marble_checker(),          (512, 512), SURF_ROCK,    (128, 128)),
+        ("budavar_royal_carpet",     tex_royal_carpet(),            (512, 512), SURF_CARPET,  (128, 128)),
+        ("budavar_damask_wall",      tex_damask_wall(),             (512, 512), SURF_PLASTER, (128, 128)),
+        ("budavar_zsolnay_hearth",   tex_zsolnay_hearth(),          (512, 512), SURF_BRICK,   (128, 128)),
+        ("budavar_coffered_ceiling", tex_coffered_ceiling(),        (512, 512), SURF_PLASTER, (128, 128)),
+        ("budavar_park_grass",       tex_park_grass(),              (512, 512), SURF_GRASS,   (256, 256)),
+        ("budavar_danube_water",     tex_danube_water(),            (512, 512), SURF_WATER,   (256, 256)),
+        ("budavar_city_facade",      tex_city_facade(),             (512, 512), SURF_BRICK,   (192, 192)),
+    ]
+    for mname, img, sz, sflag, tscale in procedural_specs:
+        build_entry(mname, img, sz, True, False, "world_opaque", sflag, CONTENTS_SOLID, tscale, seam_blend=False)
+
+    # 4. Authentic 1943 Hungarian Street Posters & District I Enamel Street Signs
     build_entry("budavar_poster_legoltalom", make_poster_legoltalom(),       (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (64, 64))
     build_entry("budavar_poster_tungsram",   make_poster_tungsram(),         (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (64, 64))
     build_entry("budavar_poster_stuhmer",    make_poster_stuhmer_operahaz(), (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (96, 64))
     build_entry("budavar_sign_utcatabla",    make_enamel_street_signs(),     (512, 512), True, True, "world_opaque", SURF_METAL, CONTENTS_SOLID, (64, 64))
 
-    # 4. WWII German Axis Balcony Banner (two-sided cull_none cloth, clamped)
+    # 5. WWII German Axis Balcony Banner (two-sided cull_none cloth, clamped)
     build_entry("budavar_banner_axis",       make_axis_balcony_banner(),     (256, 512), True, True, "world_opaque", SURF_CLOTH, CONTENTS_SOLID, (64, 128), cull_none=True)
 
-    # 5. Custom Map Loading Screen (1024x1024, 2d material, clamped)
+    # 6. Custom Map Loading Screen (1024x1024, 2d material, clamped)
     load_src = Image.open(find_artifact_img("budavar_recon_loadscreen"))
     build_entry("loadscreen_mp_budavar",     load_src,                       (1024, 1024), False, True, "2d", SURF_DEFAULT, CONTENTS_SOLID, (1024, 1024))
 

@@ -7,6 +7,7 @@ Map Name: mp_budavar ("Budai Var & Halaszbastya, 1943-45")
 import os
 import zipfile
 from d3dbsp_compiler import CoD2MapBuilder
+from sector0_budapest_3d_surroundings import build_sector_0_budapest_surroundings
 from sector1_tarnok_detail import build_sector_1_tarnok_hub
 from sector2_halaszbastya_detail import build_sector_2_halaszbastya
 from sector3_matyas_detail import build_sector_3_matyas_church
@@ -25,68 +26,39 @@ def build_mp_budavar() -> CoD2MapBuilder:
     m = CoD2MapBuilder("mp_budavar")
 
     # =========================================================================
-    # 0. SEALED SUNNY SKYBOX SHELL & 360° REAL BUDAPEST PANORAMA VISTA RING
+    # 0. SEALED SUNNY SKYBOX, 4-LAYER 3D BUDAPEST SURROUNDINGS & HORIZON RING
     # =========================================================================
-    # Outer sealed skybox [-2752..+2752, -2752..+2752, -480..+1280]
-    SX, SY, SZ0, SZ1 = 2752.0, 2752.0, -480.0, 1280.0
-    WALL = 32.0
-    m.add_box(-SX - WALL, -SY - WALL, SZ0 - WALL, SX + WALL, SY + WALL, SZ0, mat_all="caulk", mats={"pz": "mtl_caen_fullgrass_01"}, tex_scale=256.0, unlit=True)
-    m.add_box(-SX - WALL, -SY - WALL, SZ1, SX + WALL, SY + WALL, SZ1 + WALL, mat_all="caulk", mats={"nz": "sky_toujane"}, unlit=True)
-    m.add_box(-SX - WALL, -SY - WALL, SZ0, -SX, SY + WALL, SZ1, mat_all="caulk", mats={"px": "sky_toujane"}, unlit=True)
-    m.add_box(SX, -SY - WALL, SZ0, SX + WALL, SY + WALL, SZ1, mat_all="caulk", mats={"nx": "sky_toujane"}, unlit=True)
-    m.add_box(-SX, -SY - WALL, SZ0, SX, -SY, SZ1, mat_all="caulk", mats={"py": "sky_toujane"}, unlit=True)
-    m.add_box(-SX, SY, SZ0, SX, SY + WALL, SZ1, mat_all="caulk", mats={"ny": "sky_toujane"}, unlit=True)
-
-    # Sparkling Blue Danube River below East & South-East Castle Hill (Z = -360)
-    m.add_box(1024.0, -2720.0, -478.0, 2720.0, 2720.0, -360.0, mat_all="caulk", mats={"pz": "water_duhoc"}, tex_scale=256.0, collide=False, unlit=True)
-    # Castle Hill rocky eastern cliffside dropping from playable ramparts down to Danube bank
-    m.add_box(960.0, -1408.0, -478.0, 1040.0, 1408.0, 0.0, mat_all="duhoc_stone_wall", tex_scale=192.0)
-    # 3D Distant Chain Bridge (Széchenyi Lánchíd) Buda Stone Pylon silhouette in the Danube
-    m.add_box(1640.0, -280.0, -360.0, 1760.0, -120.0, -40.0, mat_all="budavar_palota_ashlar", tex_scale=128.0, collide=False, unlit=True)
-    m.add_box(1660.0, -240.0, -180.0, 1740.0, -160.0, 20.0, mat_all="budavar_soskut_stone", tex_scale=128.0, collide=False, unlit=True)
-    # Bridge deck span heading East toward Pest
-    m.add_box(1040.0, -236.0, -210.0, 2680.0, -164.0, -190.0, mat_all="v_stonewall01", tex_scale=128.0, collide=False, unlit=True)
-
-    # 360-degree High-Resolution Sunny 1943 Budapest Panorama Horizon Murals (unlit=True for natural sunlit clarity!)
-    # East: Parliament, Chain Bridge, Paddle Steamer & St. Stephen's Basilica across the Danube (2 seamless side-by-side panels)
-    m.add_decal_panel("nx", 2710.0, -2680.0,    0.0, -350.0, 780.0, "budavar_vista_east",  (0.0, 0.0, 1.0, 1.0), unlit=True)
-    m.add_decal_panel("nx", 2710.0,     0.0, 2680.0, -350.0, 780.0, "budavar_vista_east",  (0.0, 0.0, 1.0, 1.0), unlit=True)
-    # North: Margaret Bridge & Margaret Island (Margit-sziget)
-    m.add_decal_panel("ny", 2710.0, -2680.0, 2680.0, -350.0, 780.0, "budavar_vista_north", (0.0, 0.0, 1.0, 1.0), unlit=True)
-    # South: Gellért Hill Dolomite Cliffs & 1943 Habsburg Citadella
-    m.add_decal_panel("py", -2710.0, -2680.0, 2680.0, -350.0, 780.0, "budavar_vista_south", (0.0, 0.0, 1.0, 1.0), unlit=True)
-    # West: Krisztinaváros terracotta roofs, Vérmező & János-hegy Erzsébet-kilátó
-    m.add_decal_panel("px", -2710.0, -2680.0, 2680.0, -350.0, 780.0, "budavar_vista_west",  (0.0, 0.0, 1.0, 1.0), unlit=True)
+    build_sector_0_budapest_surroundings(m)
 
     # =========================================================================
     # 1. BASE CASTLE HILL PLATEAU & INVISIBLE SAFETY PLAYER CLIPS
     # =========================================================================
-    # Notice: Underground Kazamata occupies X in [-832..-416], Y in [-608..+544], Z in [-128..0].
+    # Underground Kazamata occupies X in [-832..-416], Y in [-608..+544], Z in [-128..0].
     # We split the main Z=0 plateau slab around the Kazamata stairwell openings so players can walk down into Z=-128!
     # Stairwell 1 (North - Matthias Church steps): X[-736..-512], Y[+352..+544]
     # Stairwell 2 (Mid - Burgher House cellar):    X[-416..-224], Y[-128..+0]
     # Stairwell 3 (South - Hunyadi Vízhordó):      X[-736..-512], Y[-608..-416]
 
     # Bedrock below everything (Z = -192 .. -128)
-    m.add_box(-1056.0, -1408.0, -192.0, 960.0, 1408.0, -128.0, mat_all="duhoc_stone_wall", mats={"pz": "mtl_caen_floor_int_stone_01", "px": "caulk"})
+    m.add_box(-1056.0, -1408.0, -192.0, 960.0, 1408.0, -128.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_paving_flagstone", "px": "caulk"})
 
     # East main ground slab (X = -224 .. +960, Y = -1344 .. +1344, Z = -16 .. 0)
-    m.add_box(-224.0, -1344.0, -16.0, 960.0, 1344.0, 0.0, mat_all="duhoc_stone_wall", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
+    m.add_box(-224.0, -1344.0, -16.0, 960.0, 1344.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
     # West-South ground slab (X = -1024 .. -224, Y = -1344 .. -608, Z = -16 .. 0)
-    m.add_box(-1024.0, -1344.0, -16.0, -224.0, -608.0, 0.0, mat_all="duhoc_stone_wall", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
+    m.add_box(-1024.0, -1344.0, -16.0, -224.0, -608.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
     # West-North ground slab (X = -1024 .. -224, Y = +544 .. +1344, Z = -16 .. 0)
-    m.add_box(-1024.0, 544.0, -16.0, -224.0, 1344.0, 0.0, mat_all="duhoc_stone_wall", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
+    m.add_box(-1024.0, 544.0, -16.0, -224.0, 1344.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
     # West outer strip (X = -1024 .. -736, Y = -608 .. +544, Z = -16 .. 0)
-    m.add_box(-1024.0, -608.0, -16.0, -736.0, 544.0, 0.0, mat_all="duhoc_stone_wall", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
+    m.add_box(-1024.0, -608.0, -16.0, -736.0, 544.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
     # Center-West roof over Kazamata main tunnel between North & South stairwells (X = -736 .. -416, Y = -416 .. +352, Z = -16 .. 0)
-    m.add_box(-736.0, -416.0, -16.0, -416.0, 352.0, 0.0, mat_all="mtl_caen_wall_brickred_01", mats={"pz": "budavar_buda_cobble", "nz": "egypt_brick_red_arch2"}, tex_scale=128.0)
+    m.add_box(-736.0, -416.0, -16.0, -416.0, 352.0, 0.0, mat_all="budavar_castle_brick", mats={"pz": "budavar_buda_cobble", "nz": "budavar_castle_brick"}, tex_scale=128.0)
     # Strip between Kazamata and Burgher cellar stairwell:
-    m.add_box(-416.0, -608.0, -16.0, -224.0, -128.0, 0.0, mat_all="duhoc_stone_wall", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
-    m.add_box(-416.0, 0.0, -16.0, -224.0, 544.0, 0.0, mat_all="duhoc_stone_wall", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
+    m.add_box(-416.0, -608.0, -16.0, -224.0, -128.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
+    m.add_box(-416.0, 0.0, -16.0, -224.0, 544.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
     # Sealing side plateau strips around North & South Kazamata stairwell openings (leaving exact X[-704..-544] openings!)
     for sy0, sy1 in ((352.0, 544.0), (-608.0, -416.0)):
-        m.add_box(-736.0, sy0, -16.0, -704.0, sy1, 0.0, mat_all="duhoc_stone_wall", mats={"pz": "budavar_buda_cobble", "nx": "caulk"}, tex_scale=128.0)
-        m.add_box(-544.0, sy0, -16.0, -416.0, sy1, 0.0, mat_all="duhoc_stone_wall", mats={"pz": "budavar_buda_cobble", "px": "caulk"}, tex_scale=128.0)
+        m.add_box(-736.0, sy0, -16.0, -704.0, sy1, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble", "nx": "caulk"}, tex_scale=128.0)
+        m.add_box(-544.0, sy0, -16.0, -416.0, sy1, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble", "px": "caulk"}, tex_scale=128.0)
 
     # Invisible Player-Clip perimeter above outer ramparts so nobody falls off Castle Hill, while bullets/sight pass freely!
     m.add_box(960.0, -1376.0, 0.0, 992.0, 1376.0, 640.0, mat_all="clip_player", render=False)
@@ -233,8 +205,8 @@ def write_cod2_scripts_and_pack_iwd(stats: dict):
 
 \tambientPlay("ambient_france");
 
-\t// Sunny clear Budapest summer day with very light distant Danube haze
-\tsetExpFog(0.000045, 0.78, 0.86, 0.96, 0);
+\t// Sunny clear Budapest summer day with soft atmospheric perspective matching R=4250 horizon ring
+\tsetExpFog(0.000050, 0.75, 0.84, 0.95, 0);
 \tsetcvar("r_glowbloomintensity0", "0.35");
 \tsetcvar("r_glowbloomintensity1", "0.35");
 \tsetcvar("r_glowskybleedintensity0", "0.25");

@@ -252,8 +252,8 @@ def build_sector_4_rampart_habsburg(m: CoD2MapBuilder):
     # Timber duckboard floor planks & carved stone bench overlooking the Danube
     m.add_detail_box(720.0, -256.0, 40.0, 744.0, -200.0, 56.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
     m.add_detail_box(718.0, -258.0, 56.0, 746.0, -198.0, 61.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
-    m.add_misc_model("prop_streetlamp_on", (728, 212, 40), (0, 0, 0))
-    m.add_misc_model("prop_streetlamp_on", (728, -320, 40), (0, 0, 0))
+    m.add_misc_model("prop_streetlamp_off", (728, 212, 40), (0, 0, 0))
+    m.add_misc_model("prop_streetlamp_off", (728, -320, 40), (0, 0, 0))
 
     # =========================================================================
     # 4. MONUMENTAL NEO-BAROQUE HABSBURG-KAPU & 3D WROUGHT-IRON FENCE LINE
@@ -280,8 +280,8 @@ def build_sector_4_rampart_habsburg(m: CoD2MapBuilder):
     _add_wrought_iron_fence_wing_x(m, -408.0, -168.0, -462.0, 0.0, plinth_h=44.0, fence_top=132.0)
     _add_wrought_iron_fence_wing_x(m,  232.0,  592.0, -462.0, 0.0, plinth_h=44.0, fence_top=132.0)
 
-    # Half-open Wrought-Iron Gate Leaf at West Gate Jamb (leaves 200u+ wide combat lane open!)
-    m.add_misc_model("caen_fence_gate_1", (-88, -462, 0), (0, 35, 0))
+    # 3D Wrought-Iron Gate Leaf at West Gate Jamb (inset +2u clear of pier rustication, leaves 224u lane open!)
+    m.add_wrought_iron_gate(-106.0, -46.0, -462.0, 0.0, height=112.0)
 
     # Framed 1943 Hungarian "Tungsram" Poster on North face of West Habsburg Pier [X=-488..-416, Y=-444]
     m.add_detail_box(-491.0, -444.0, 34.0, -488.0, -441.5, 114.0, WOOD, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=16.0, collide=False)

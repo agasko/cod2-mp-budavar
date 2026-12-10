@@ -604,7 +604,7 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
 
     # Warm wrought-iron cloister lanterns & point lights inside the Cloister Arcade
     for ly in (605.0, 801.0, 996.0):
-        m.add_misc_model("prop_lamp01_on", (876, ly, 180), (0, 90, 0))
+        m.add_chandelier_prop(876.0, ly, 192.0, drop=20.0)
     m.add_point_light((876.0, 650.0, 164.0), (1.0, 0.88, 0.65), 240.0)
     m.add_point_light((876.0, 950.0, 164.0), (1.0, 0.88, 0.65), 240.0)
 
@@ -765,11 +765,10 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     m.add_detail_box(762.0, 1088.0, 184.0, 774.0, 1176.0, 192.0, TRIM, visible_faces=("nx", "px", "nz"), tex_scale=48.0, collide=False)
     m.add_detail_box(762.0, 1088.0, 174.0, 774.0, 1096.0, 184.0, STONE, visible_faces=("nx", "px", "py", "nz"), tex_scale=32.0, collide=False)
 
-    # Café / Guardroom Props & Ornate Chandelier inside Ground Hall (clear of spawns (680,1136) & (704,1120)!)
-    m.add_misc_model("furniture_duhoc_table", (864, 1264, 64), (0, 90, 0))
-    m.add_box(840.0, 1236.0, 64.0, 888.0, 1292.0, 98.0, mat_all="clip", render=False, detail=True)
-    m.add_misc_model("furniture_duhoc_chair", (828, 1264, 64), (0, 15, 0))
-    m.add_misc_model("light_lampornate_on",   (768, 1152, 168), (0, 0, 0))
+    # Café / Guardroom Props & Ornate Chandelier inside Ground Hall (clear of spawns & stairs!)
+    m.add_wooden_table(878.0, 1264.0, 64.0, half_w=26.0, half_d=18.0)
+    m.add_wooden_chair(878.0, 1234.0, 64.0)
+    m.add_chandelier_prop(768.0, 1152.0, 192.0, drop=28.0)
     m.add_point_light((768.0, 1160.0, 156.0), (1.0, 0.88, 0.68), 300.0)
 
     # Interior Stone Staircase climbing to Upper Panoramic Lookout [X=612..828, Y=1248..1308, Z=64..208] (18 steps x 8u = 144u!)
@@ -1029,8 +1028,8 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
         m.add_detail_box(-256.0, by_bench - 28.0, 80.0, -226.0, by_bench + 28.0, 85.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
         m.add_detail_box(-256.0, by_bench - 26.0, 85.0, -250.0, by_bench + 26.0, 106.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
 
-    # Crashed US Reconnaissance Jeep (west courtyard tactical cover at (-144, 1072, 64), clear of (-96,1184) & (-432,864)!)
-    m.add_misc_model("vehicle_american_jeep_crash_static", (-144, 1072, 64), (0, 32, 0))
+    # Crashed Civilian Coupe (west courtyard tactical cover at (-144, 1072, 64), verified core-MP XModel!)
+    m.add_misc_model("civiliancar_damaged_blue", (-144, 1072, 64), (0, 32, 0))
     m.add_box(-184.0, 1028.0, 64.0, -104.0, 1116.0, 114.0, mat_all="clip", render=False, detail=True)
 
     # WWII Sandbag Firing Position & Timber-Braced Ammo Crate Stack East of Statue (defending/attacking Bomb A!)
@@ -1051,4 +1050,4 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     # Ornate Cast-Iron Streetlamps on Carved Stone Plinths flanking the Staircase Tops!
     for lx_lamp in (84.0, 560.0):
         m.add_detail_box(lx_lamp - 12.0, 628.0, 64.0, lx_lamp + 12.0, 652.0, 74.0, ASHLAR, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
-        m.add_misc_model("prop_streetlamp_on", (lx_lamp, 640, 74), (0, 0, 0))
+        m.add_misc_model("prop_streetlamp_off", (lx_lamp, 640, 74), (0, 0, 0))

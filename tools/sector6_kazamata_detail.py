@@ -151,7 +151,7 @@ def build_sector_6_kazamata(m: CoD2MapBuilder):
     for ly in (-376.0, -64.0, 240.0):
         m.add_detail_box(-800.0, ly - 12.0, -70.0, -794.0, ly + 12.0, -66.0, STONE, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
         m.add_detail_box(-800.0, ly - 10.0, -42.0, -794.0, ly + 10.0, -38.0, STONE, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-        m.add_misc_model("prop_lamp01_on", (-794, ly, -54), (0, 0, 0))
+        m.add_wall_lantern_prop(-794.0, ly, -54.0, side="+x")
         m.add_point_light((-736.0, ly, -56.0), (1.0, 0.78, 0.45), 320.0)
     # Extra warm lantern near Mid Cellar Stairs
     m.add_point_light((-460.0, -64.0, -56.0), (1.0, 0.80, 0.48), 260.0)

@@ -363,10 +363,9 @@ def build_sector_5_palota_hunyadi(m: CoD2MapBuilder):
     m.add_detail_box(-924.0, -1020.0, 84.0, -918.0, -980.0, 116.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
 
     # Royal Banquet Table, Ornate Chandeliers & Warm Lighting inside Szent István-terem (clear of spawns (-512,-1120), (-768,-992), (-512,-832), (-544,-992)!)
-    m.add_misc_model("furniture_duhoc_table", (-640, -1000, 2), (0, 90, 0))
-    m.add_box(-688.0, -1040.0, 2.0, -592.0, -960.0, 38.0, mat_all="clip", render=False, detail=True)
-    m.add_misc_model("light_lampornate_on", (-640, -860,  104), (0, 0, 0))
-    m.add_misc_model("light_lampornate_on", (-640, -1140, 104), (0, 0, 0))
+    m.add_wooden_table(-640.0, -1000.0, 2.0, half_w=42.0, half_d=24.0)
+    m.add_chandelier_prop(-640.0,  -860.0, 128.0, drop=26.0)
+    m.add_chandelier_prop(-640.0, -1140.0, 128.0, drop=26.0)
     m.add_point_light((-640.0, -880.0,  96.0), (1.0, 0.85, 0.58), 380.0)
     m.add_point_light((-640.0, -1120.0, 96.0), (1.0, 0.85, 0.58), 380.0)
 
@@ -459,15 +458,13 @@ def build_sector_5_palota_hunyadi(m: CoD2MapBuilder):
     m.add_detail_box(-562.0, -994.0, 616.0, -558.0, -990.0, 640.0, IRON, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
     m.add_detail_box(-570.0, -994.0, 628.0, -562.0, -990.0, 631.0, IRON, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
     m.add_detail_box(-558.0, -994.0, 628.0, -550.0, -990.0, 631.0, IRON, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_misc_model("prop_churchdome_intact", (-560, -992, 384), (0, 0, 0))
 
     # =========================================================================
     # 4. HUNYADI COURTYARD WWII TACTICAL COVERS & BOMB SITE B AMMO DEPOT
     #    (Verified 100% clear of all Axis spawns, DM spawns, HQ radio R4 & Axis flag!)
     # =========================================================================
-    # German Flak 88 Anti-Aircraft Gun Emplacement [NE Hunyadi Courtyard]
-    m.add_misc_model("german_artillery_flak88_static", (416, -640, 0), (0, 90, 0))
-    m.add_box(360.0, -700.0, 0.0, 472.0, -580.0, 68.0, mat_all="clip", render=False, detail=True)
+    # Detailed 3D German Flak 88 Anti-Aircraft Gun Emplacement [NE Hunyadi Courtyard]
+    m.add_flak88_emplacement(416.0, -640.0, 0.0)
 
     # Curved Sandbag Firing Position West of Bomb B
     m.add_misc_model("military_sandbag_curvedsection", (152, -880, 0), (0, 90, 0))
@@ -487,4 +484,4 @@ def build_sector_5_palota_hunyadi(m: CoD2MapBuilder):
     m.add_misc_model("prop_barrel_benzin", (448, -944, 0), (0, 0, 0))
     for lx_l in (-96.0, 480.0):
         m.add_detail_box(lx_l - 12.0, -1172.0, 0.0, lx_l + 12.0, -1148.0, 10.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
-        m.add_misc_model("prop_streetlamp_on", (lx_l, -1160, 10), (0, 0, 0))
+        m.add_misc_model("prop_streetlamp_off", (lx_l, -1160, 10), (0, 0, 0))

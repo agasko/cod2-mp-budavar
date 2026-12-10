@@ -109,10 +109,12 @@ def audit_zero_z_fighting(m, upgraded_sectors=(0, 1, 2, 3, 4, 5, 6)):
 
 
 def audit_textures_and_materials(m) -> tuple[list[str], dict]:
-    """Deep audit of stock materials, custom binary materials, IWi v5 DXT5 mip chains, and BSP vertex UVs/normals/triangles."""
+    """Deep audit of 100% self-contained budavar_* materials, retail Image_LoadDxtc mip walk, bcn decode, and BSP vertex UVs/normals/triangles."""
+    import numpy as np
+    from PIL import Image
+
     errors = []
-    stock_mats = load_json_name_set(os.path.join(REF_LISTS, "materials.json"))
-    tool_mats = {"caulk", "nodraw", "clip", "clip_player", "clip_missile", "trigger", "ladder"}
+    allowed_tools = {"caulk", "nodraw", "clip", "clip_player", "clip_missile", "trigger", "ladder", "sky_toujane"}
 
     custom_mat_dir = os.path.join(STAGING_DIR, "materials")
     custom_iwi_dir = os.path.join(STAGING_DIR, "images")
@@ -124,14 +126,18 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
         used_mats.update(b.materials.values())
         for _, _, bm in b.bevel_planes:
             used_mats.add(bm)
+    for _, sbrushes in m.submodels:
+        for sb in sbrushes:
+            used_mats.update(sb.materials.values())
     for f in m.faces:
         used_mats.add(f.material)
 
+    # Zero External Brush Material Gate: every brush/face material MUST be either allowed tool/sky or packaged custom budavar_*
     for mat in sorted(used_mats):
-        if mat in tool_mats or mat in stock_mats:
+        if mat in allowed_tools:
             continue
-        if mat not in custom_mats:
-            errors.append(f"MISSING MATERIAL: '{mat}' is neither in stock CoD2 1.3 nor in iwd_staging/materials/!")
+        if not mat.startswith("budavar_") or mat not in custom_mats:
+            errors.append(f"EXTERNAL/UNVERIFIED BRUSH MATERIAL '{mat}': not in packaged iwd_staging/materials/budavar_* (risks $default numbered grid)!")
 
     # Verify every custom binary material + exact embedded name + matching .iwi
     for cmat in sorted(custom_mats):
@@ -151,7 +157,7 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
         if f"{cmat}.iwi" not in custom_iwis:
             errors.append(f"MISSING IWI FOR CUSTOM MATERIAL '{cmat}': expected images/{cmat}.iwi")
 
-    # Verify EVERY .iwi v5 binary in iwd_staging/images/ (full DXT5 mip-chain byte exactness!)
+    # Verify EVERY .iwi v5 binary in iwd_staging/images/ via exact Retail Image_LoadDxtc mip walk + bcn pixel decode!
     iwi_summary = []
     for iwi_fn in sorted(custom_iwis):
         ip = os.path.join(custom_iwi_dir, iwi_fn)
@@ -166,24 +172,42 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
             errors.append(f"BAD IWI DIMENSIONS in {iwi_fn}: {w}x{h}")
         if m0 != len(ib):
             errors.append(f"BAD IWI MIP[0] SIZE in {iwi_fn}: mip0={m0} != filesize={len(ib)}")
-        # Calculate exact expected full DXT5 mip chain size
+
         if flags & 2:
-            exp_total = 28 + max(1, w // 4) * max(1, h // 4) * 16
+            top_len = max(1, w // 4) * max(1, h // 4) * 16
+            exp_total = 28 + top_len
         else:
             cw, ch = w, h
-            exp_total = 28
+            level_sizes = []
             while True:
-                exp_total += max(1, (cw + 3) // 4) * max(1, (ch + 3) // 4) * 16
+                sz = max(1, (cw + 3) // 4) * max(1, (ch + 3) // 4) * 16
+                level_sizes.append(sz)
                 if cw == 1 and ch == 1:
                     break
                 cw = max(1, cw // 2)
                 ch = max(1, ch // 2)
+            # Retail Image_LoadDxtc reads from smallest mip -> largest mip at cumulative end offsets
+            cur = 28
+            end_by_lvl = {}
+            for lvl_rev, sz in enumerate(reversed(level_sizes)):
+                orig_lvl = len(level_sizes) - 1 - lvl_rev
+                cur += sz
+                end_by_lvl[orig_lvl] = cur
+            exp_total = cur
+            top_len = level_sizes[0]
+            if (m0, m1, m2, m3) != (end_by_lvl[0], end_by_lvl.get(1, m0), end_by_lvl.get(2, m1), end_by_lvl.get(3, m2)):
+                errors.append(f"BAD RETAIL MIP OFFSETS in {iwi_fn}: header={(m0,m1,m2,m3)} vs expected={(end_by_lvl[0], end_by_lvl.get(1, m0), end_by_lvl.get(2, m1), end_by_lvl.get(3, m2))}")
         if len(ib) != exp_total:
             errors.append(f"IWI MIP CHAIN SIZE MISMATCH in {iwi_fn}: actual={len(ib)} vs expected={exp_total}")
+        else:
+            try:
+                dec = Image.frombytes("RGBA", (w, h), ib[-top_len:], "bcn", (3,))
+                px_std = float(np.std(np.asarray(dec, dtype=np.float32)[:, :, :3]))
+                if px_std <= 1.0:
+                    errors.append(f"DECODED IWI IMAGE IS FLAT/BLANK in {iwi_fn}: std={px_std:.2f}")
+            except Exception as exc:
+                errors.append(f"DXT5 BCN DECODE FAILED in {iwi_fn}: {exc}")
         iwi_summary.append(f"{iwi_fn}({w}x{h})")
-
-    if "v_ironfence01" in used_mats:
-        errors.append("ALPHA-CUTOUT BUG: 'v_ironfence01' used on solid 3D bars (replace with opaque 'duhoc_metal_bunkertrim')!")
 
     # Verify BSP lump directory offsets (retail CoD2 1.3 R_GetLumpElemCount requires fileofs >= 4 even when len == 0!)
     bsp = open(BSP_PATH, "rb").read()
@@ -201,7 +225,10 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
     bsp_mat_names = []
     for mi in range(n_mats):
         raw_nm = bsp[m_ofs + mi * 72:m_ofs + mi * 72 + 64]
-        bsp_mat_names.append(raw_nm.split(b"\x00", 1)[0].decode("ascii", errors="replace"))
+        bm = raw_nm.split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        bsp_mat_names.append(bm)
+        if bm not in allowed_tools and (not bm.startswith("budavar_") or bm not in custom_mats):
+            errors.append(f"BSP LUMP_MATERIALS CONTAINS EXTERNAL/UNVERIFIED MATERIAL '{bm}'!")
 
     n_verts = v_len // 68
     n_soups = s_len // 16
@@ -239,7 +266,7 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
     for si in range(n_soups):
         mid, lid, fv, vc, ic, fi = struct.unpack_from("<HHIHHI", bsp, s_ofs + si * 16)
         mname = bsp_mat_names[mid] if mid < len(bsp_mat_names) else ""
-        if lid == 31 and not (mname.startswith("sky_") or mname.startswith("water_")):
+        if lid == 31 and not mname.startswith("sky_"):
             bad_lmap_none += 1
         if ic > 32767:
             bad_short_idx += 1
@@ -483,8 +510,14 @@ def audit_runtime_blockers_and_ux(m) -> tuple[list[str], dict]:
     if vert_cnt >= 524288:
         errors.append(f"EXCEEDED MAX_MAP_DRAW_VERTS: {vert_cnt}")
 
-    # 3. Verify all misc_model / script_model XModels against stock xmodel_list.json
+    # 3. Verify all misc_model / script_model XModels against stock xmodel_list.json AND strict Core-MP allowlist
     xmodels = load_json_name_set(os.path.join(REF_LISTS, "xmodel_list.json"))
+    VERIFIED_CORE_MP_XMODELS = {
+        "crate01", "crate02", "furniture_armoire", "furniture_bookshelves1", "furniture_desk",
+        "military_sandbag_curvedsection", "military_sandbag_longsection", "military_hedgehog",
+        "prop_barrel_benzin", "prop_barrel_black", "prop_flag_german", "prop_streetlamp_off",
+        "static_vehicle_german_kubelwagen", "civiliancar_damaged_blue", "vehicle_africa_jeep_crash_static",
+    }
     static_models = 0
     for ent in m.entities:
         cn = ent.get("classname", "")
@@ -497,6 +530,8 @@ def audit_runtime_blockers_and_ux(m) -> tuple[list[str], dict]:
             clean_m = mdl[7:] if mdl.startswith("xmodel/") else mdl
             if clean_m not in xmodels:
                 errors.append(f"MISSING XMODEL '{clean_m}' in entity {cn} at {ent.get('origin')}")
+            elif clean_m not in VERIFIED_CORE_MP_XMODELS:
+                errors.append(f"SP-ONLY / UNVERIFIED XMODEL '{clean_m}' in entity {cn} at {ent.get('origin')} (blocked by Core-MP allowlist!)")
     if static_models > 65535:
         errors.append(f"EXCEEDED MAX_STATIC_MODELS: {static_models}")
 

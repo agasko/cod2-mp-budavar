@@ -38,3 +38,25 @@ Ez a dokumentum rögzíti a `mp_budavar` (`zzz_mp_budavar.iwd`) valós CoD2 1.3 
 - `misc_model` használja a `"xmodel/<név>"` prefixet; HQ rádiók kizárólag `maps/mp/<map>.gsc` `level.radio[0..N]` tömbből (ha `g_gametype == "hq"`).
 - `loopfx` mindig 4 paraméteres (`fxPos2` orientációs ponttal); `.arena` szigorúan tiszta ASCII.
 - Minden kiadás előtt kötelező a C++ bináris oracle (`verify_cod2_engine.cpp`) + Python QA audit (`cod2_qa_audit.py`): `fileofs >= 4` mind a 39 lumpon, `100% CW`, `0` Z-fight, rendezett `LightGrid`, `0` `LIGHTMAP_NONE` `phong_replace` felületen, `indexCount <= 32767`.
+
+---
+
+## 8. Számozott `$default` / `case` textúrák és SP-only `misc_model` csapda (`v1.3` in-game teszt)
+- **Miért jelentek meg számok több falon, párkányon és fagerendán (`v1.2`)?**
+  1. A Mod Tools `.gdf` / `materials.json` listából név alapján választott külső materialok jelentős része (`mtl_caen_trim_ext_church_01` – 3 858 felület!, `mtl_black_window`, `mtl_caen_column_stone_01`, `mtl_caen_church_altartablefront`, `v_fireplace01`) a gyári `.iwd` csomagokban vagy az **Infinity Ward számozott UV-kalibrációs (`case`) teszttextúráira** mutat, vagy nem létező/félbehagyott GDF-bejegyzés!
+  2. Az egyjátékos (Singleplayer) pályákból származó materialok (`duhoc_wood_beam1` – 2 762 felület, `duhoc_metal_bunkertrim` – 1 510 felület, `duhoc_stone_wall`) sok MP-fókuszú vagy lokalizált CoD2 1.3 telepítésből teljesen hiányoznak → a `Material_Register()` hibaüzenet nélkül a **`Material_MakeDefault()` (`$default` számozott debug rács)** textúrára vált!
+  3. Ugyanez igaz az SP-only `misc_model` modellekre is (`caen_churchpew_01`, `caen_fence_gate_1`, `furniture_duhoc_chair`, `furniture_duhoc_table`, `german_artillery_flak88_static`, `light_lampornate_on`, `prop_churchdome_intact`, `prop_lamp01_on`, `prop_streetlamp_on`, `vehicle_american_jeep_crash_static`).
+- **Kötelező Null-Függőségű Szabály (`v1.3+`):**
+  - **100% saját, `.iwd`-be csomagolt relief-beégetett `IWi v5` + bináris `phong_replace` material** minden renderelt pálya-brushon (kizárólag az ellenőrzött gyári MP `sky_toujane` égbolt és a láthatatlan `caulk`/`clip`/`trigger` toolok maradhatnak külsők). A QA audit kötelezően elutasít bármilyen külső `.gdf` materialt!
+  - Minden `budavar_*` procedurális textúrára irányított napfény + Sobel normál- és AO-mélységégetés (`bake_relief`) kerül, így `$identitynormalmap` mellett is éles 3D fuga-, famintázat- és cserépdomborulatot ad.
+  - A `misc_model` entitások szigorúan csak **ellenőrzött gyári MP modellek** lehetnek (`VERIFIED_CORE_MP_XMODELS`); minden egyedi/SP bútor, pad, csillár, fali lámpa, kovácsoltvas kapu és Flak 88 üteg **tiszta Zero-Z-Fight 3D `detail` brushokból** készül.
+
+## 9. Pályán túli 360°-os 3D budapesti körpanoráma („Valóságos körélmény”)
+- **Csapda:** Ha a játszható pálya széléhez közel (`±2710`) 4 derékszögben (`90°`) találkozó sík képlapot teszünk üres síkra, a sarkoknál megtörik a látkép, nincs térbeli parallaxis mozgás közben, és éles vonallal vágódik el az égbolttól.
+- **4-Rétegű 3D Építészeti Megoldás (`sector0_budapest_3d_surroundings.py`):**
+  - Bővített skybox (`±4608`, miközben a `LightGrid` a játszható téren marad), kizárólag **`collide=False`, `detail=True`, `casts_shadow=False`** elemekkel (nem növeli a szerver ütközési terhelést és nem vet hamis árnyékot a várra, mégis valódi napfény-`ndotl` árnyékolást kap, **0 Z-fighttal**).
+  - **1. réteg (Várhegy & Alsóváros):** dolomit sziklafal, Várkert Bazár neoreneszánsz árkádsor és pavilonok, Budavári Sikló kocsikkal, Nagy-Rondella, Víziváros + kéttornyú Szent Anna-templom, Tabán és Krisztinaváros háztetői/templomai.
+  - **2. réteg (3D Duna, Rakpartok & Hidak):** napfényes Duna-víztükör, pesti/budai kőrakpartok, gőzhajó, 3D Széchenyi Lánchíd ikerpilonokkal és 3D parabolikus lánckábelekkel/függesztőkkel, Margit híd + erdős Margit-sziget és Víztorony, 1943-as lánchidas Erzsébet híd.
+  - **3. réteg (Pesti Műemlékek & Budai-hegyek):** teljes 3D Országház (szárnyak, neogótikus fiálék, 12-szögű kupola + huszártorony `Z=+336`-ig), Szent István-bazilika kupola és ikertornyok, Dunakorzó paloták és többsoros belvárosi 3D háztömbök, délen 3D Gellért-hegy dolomitszirt az 1943-as Citadellával (1947-es szobor nélkül), nyugaton 3 átlapolódó 3D budai hegygerinc a János-hegyi Erzsébet-kilátóval.
+  - **4. réteg (`R = 4250` 16-szögű hengeres horizontgyűrű):** a 4 világtáj-panoráma `96px`-es ciklikus koszinuszos oldal-összemosással (`Kelet→Dél→Nyugat→Észak→Kelet`), a felső `28%` sima beleolvadásával a `sky_toujane` kékjébe (`RGB 184,212,242`), és ezzel összehangolt `setExpFog(0.000050, 0.75, 0.84, 0.95, 0)` távoli párával.
+

@@ -1,7 +1,9 @@
-# Call of Duty 2 (Patch 1.3) – `mp_budavar` (`zzz_mp_budavar.iwd`) Elkészült Pályacsomag
+# Call of Duty 2 (Patch 1.3) – `mp_budavar` (`zzz_mp_budavar.iwd`) Elkészült Pályacsomag (v1.3)
 
 > [!IMPORTANT]
-> A pálya közvetlenül játszható **Call of Duty 2 v1.3** formátumban készült el ([zzz_mp_budavar.iwd](file:///home/antigravity/cod2_budavar/zzz_mp_budavar.iwd), **3.73 MB**, 38 csomagolt fájl) — nincs szükség CoD2 Mod Tools vagy Radiant fordításra. Mind a **6 szektor** „Lego-szintű” 3D mikro-architektúrára lett felújítva (**4 832** brush, **95,1% `detail` `[134217728]`**, **0 Z-fighting**). A **v1.1** javítás tartalmazza a CoD2 1.3 natív **100% óramutató járásával megegyező (`CW`)** háromszög-körüljárást (teljes backface-culling javítás a padlókon/falakon), a **49 989 pontos `LightGrid`** dinamikus fényrácsot, a 4-csatornás DX9/DX7 lightmap + pontos `dP/du`/`dP/dv` normál-bázist, a tömör `duhoc_metal_bunkertrim` kovácsoltvas elemeket és a `samplerState=0x30` clampelt plakát/panoráma anyagokat.
+> A pálya közvetlenül játszható **Call of Duty 2 v1.3** formátumban készült el ([zzz_mp_budavar.iwd](file:///home/antigravity/cod2_budavar/zzz_mp_budavar.iwd), **5.32 MB**, **88** csomagolt fájl) — nincs szükség CoD2 Mod Tools vagy Radiant fordításra. Mind a **7 szektor (0–6)** „Lego-szintű” 3D mikro-architektúrára és **4-rétegű 360°-os 3D budapesti körpanorámára** lett felújítva (**5 549** brush, **95,7% `detail` `[134217728]`**, **0 Z-fighting**, **0 hiányzó/számozott textúra**, **0 SP-only `misc_model`**).
+>
+> A **v1.3** kiadás **41 saját fejlesztésű, relief-baked `DXT5 IWi v5` textúrával és bináris `phong_replace` materiállal** váltja ki az összes gyári `.gdf`-függő brush-felületet (`0` külső textúra a brushokon, `0` `$default`/`case` számozott kocka), valamint valós 3D-ben építi fel a pályahatáron túli Budapestet a Duna-mederrel, a Lánchíddal, az Országházzal, a Bazilikával, a Gellért-heggyel (1943-as Citadella), a Budai-hegyekkel és a simán égbe olvadó `R = 4250` horizontgyűrűvel.
 
 ![mp_budavar töltőképernyő](/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/loadscreen_mp_budavar.jpg)
 
@@ -13,6 +15,7 @@
    ```text
    Call of Duty 2/main/zzz_mp_budavar.iwd
    ```
+   *(Ha korábbi verzió (`v1.0`–`v1.2`) van a `main/` mappában, írd felül az újrafordított fájllal, majd indítsd újra a CoD2 1.3 klienst.)*
 2. Indítsd el a **Call of Duty 2 Multiplayer (1.3)** klienst:
    - **Menüből:** *Start New Server* → a pályalistában válaszd a **`Budai Var & Halaszbastya`** (`mp_budavar`) térképet.
    - **Konzolból (`~`):**
@@ -23,13 +26,18 @@
      *(Szabad bejáráshoz / teszteléshez: `/devmap mp_budavar`, játékmódok: `sd`, `tdm`, `dm`, `ctf`, `hq`.)*
 
 > [!TIP]
-> A szerkeszthető CoD2 Radiant forrásfájl is elérhető a munkakönyvtárban: [mp_budavar.map](file:///home/antigravity/cod2_budavar/map_source/mp_budavar.map), az interaktív 3D WebGL előnézet pedig megnyitható a [budavar_3d_preview.html](file:///home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/budavar_3d_preview.html) artifactban.
+> A szerkeszthető CoD2 Radiant forrásfájl elérhető a [mp_budavar.map](file:///home/antigravity/cod2_budavar/map_source/mp_budavar.map) útvonalon, az interaktív 3D WebGL előnézet pedig megnyitható a [budavar_3d_preview.html](file:///home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/budavar_3d_preview.html) artifactban (`40` beágyazott egyedi WebP textúrával és teljes 3D-s külső körpanorámával).
 
 ---
 
-## 2. 360°-os Valós 1943-as Napos Budapesti Panoráma (Pályahatáron Túl)
+## 2. 4-Rétegű Valós 360°-os 3D Budapesti Környezet (Pályahatáron Túl)
 
-A pálya ragyogó nyári napsütésben (`sky_toujane` + `r_sun_fx_position "-53 118 0"` + 4 MB raytraced napfény-árnyéktérkép) játszódik. A bástyákról, kilátókból és loggiákról kitekintve minden égtáj felé a valódi budapesti látkép tárul fel, előtte 3D-s Duna-víztükörrel és a Lánchíd budai kőpilonjával:
+A pálya ragyogó nyári napsütésben (`sky_toujane` + `r_sun_fx_position "-53 118 0"` + 2×4 MB raytraced napfény-árnyéktérkép + `setExpFog(0.000050, 0.75, 0.84, 0.95, 0)`) játszódik. A lapos földszőnyeg és a 4 szögletes panorámalap helyett teljes **4 rétegű 3D dioráma** veszi körül a Budai Várat `±4608` unitig:
+
+1. **1. réteg – Várhegy & Aljzat:** Többlépcsős dolomit sziklafalak (`budavar_cliff_rock`) a Halászbástya és a Bástyasétány alatt, keleti Várfok/Várkert Bazár árkádos teraszok, a Budavári Sikló sínpályája és állomásai, déli Nagy-Rondella bástyatorony, Víziváros (`Szent Anna-templom` ikertornyokkal), Tabán és Krisztinaváros utcahálózatai.
+2. **2. réteg – Duna & 3D Hidak:** Fényvisszaverő Duna-víztükör (`budavar_danube_water`), budai és pesti kőrakpartok (`±4200`-ig), gőzhajó uszályokkal, a **Széchenyi Lánchíd** 4 pillérrel, kőpilonokkal, feszített catenary acélkábelekkel és függesztőrudakkal, északon a **Margit híd**, a **Margit-sziget** és a **Víztorony**, délen az **1943-as korhű Erzsébet-híd** fehér kábeltornyaival.
+3. **3. réteg – Pesti Műemlékek & Budai-hegyek:** Teljes **3D Országház** (északi/déli szárnyak, neogótikus fiálék, 12-szögű főtömeg és huszártorony `Z=+336`-ig), **Szent István-bazilika** nagy kupolával és ikertornyokkal, **Pesti Dunakorzó** palotái és többsoros belvárosi 3D háztömbök, délen **3D Gellért-hegy** dolomitsziklái és az **1943-as Habsburg Citadella** (az 1947-es Szabadság-szobor nélkül), nyugaton **3 átlapolódó 3D budai hegygerinc** a **János-hegyi Erzsébet-kilátóval**.
+4. **4. réteg – `R = 4250` 16-szögű Hengeres Horizontgyűrű:** A 4 égtáj panorámája `96px`-es ciklikus koszinuszos oldal-összemosással (`Kelet → Dél → Nyugat → Észak → Kelet`), a felső `28%` simán beleoldva a `sky_toujane` egének `RGB(184,212,242)` kékjébe, sarkok és kemény képkeret-élek nélkül.
 
 ````carousel
 ![Keleti panoráma: Duna, Széchenyi Lánchíd, Országház és Szent István-bazilika](/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/budavar_vista_east.jpg)
@@ -80,17 +88,17 @@ flowchart TD
 
 | # | Bejárható Ikonikus Helyszín | Szintek & Kapcsolatok | Belső Részletek & Taktikai Fedezékek |
 | :--- | :--- | :--- | :--- |
-| **1.** | **Halászbástya Északi Főtorony** | Földszint (`Z=+64`) + Emeleti kilátó (`Z=+208`) | Sóskúti mészkő boltívek, belső lépcső, 360°-os lőrés-kilátók a Dunára és a Szentháromság térre |
-| **2.** | **Mátyás-templom (Nagyboldogasszony)** | Főhajó (`Z=+64`) + Királyi Oratórium (`Z=+176`) | Nyugati és déli Mária-kapu, Schulek-féle gótikus falikárpit-freskók, tölgyfa padsorok (`furniture_churchpew`), főoltár, csillárok, mesterlövész karzat |
-| **3.** | **Tárnok utcai Barokk Polgárház** *(Ruszwurm / Arany Sas Patika)* | Pincekapcsolat + Földszint (`Z=0`) + Emelet (`Z=+124`) + 2 Erkély | Boltíves üzlettér fa pulttal, belső lépcső a Kazamatába és a 2. emeleti polgárlakásba, északi és déli kiülős kovácsoltvas erkélyek |
-| **4.** | **Budavári Palota – Szent István-terem & Loggia** | Díszterem (`Z=0`) + Korinthoszi Loggia (`Z=+140`) | Diófa és Zsolnay-kazettás falburkolat, vörös bársonyszőnyeg, Zsolnay kandalló, belső díszlépcső + külső Stöckl-lépcső a keleti oszlopcsarnokra |
-| **+1** | **Budavári Kazamata (Labirintus)** | Föld alatti boltozat (`Z=-128`) | 3 lépcsőház (Mátyás-templom előtér, Polgárház pince, Palota előtér), benzineshordók, ládák, fáklyafény és ködeffekt |
+| **1.** | **Halászbástya Északi Főtorony** | Földszint (`Z=+64`) + Emeleti kilátó (`Z=+208`) | Sóskúti mészkő boltívek, belső lépcső, egyedi 3D tölgyfa bútorzat & bronz csillár, 360°-os kilátók a Dunára |
+| **2.** | **Mátyás-templom (Nagyboldogasszony)** | Főhajó (`Z=+64`) + Királyi Oratórium (`Z=+176`) | Nyugati és déli Mária-kapu, Schulek-féle gótikus falikárpit-freskók, 3D tölgyfa padsorok (`budavar_dark_oak`), főoltár, 3D csillárok, mesterlövész karzat |
+| **3.** | **Tárnok utcai Barokk Polgárház** *(Ruszwurm / Arany Sas Patika)* | Pincekapcsolat + Földszint (`Z=0`) + Emelet (`Z=+124`) + 2 Erkély | Boltíves üzlettér fa pulttal és 3D asztalokkal, belső lépcső a Kazamatába és a 2. emeleti polgárlakásba, északi és déli kovácsoltvas erkélyek |
+| **4.** | **Budavári Palota – Szent István-terem & Loggia** | Díszterem (`Z=0`) + Korinthoszi Loggia (`Z=+140`) | Diófa és Zsolnay-kazettás falburkolat, vörös bársonyszőnyeg (`budavar_royal_carpet`), Zsolnay kandalló (`budavar_zsolnay_hearth`), kazettás mennyezet, belső díszlépcső + külső Stöckl-lépcső |
+| **+1** | **Budavári Kazamata (Labirintus)** | Föld alatti boltozat (`Z=-128`) | 3 lépcsőház (Mátyás-templom előtér, Polgárház pince, Palota előtér), falilámpák, benzineshordók, ládák, fáklyafény és ködeffekt |
 
 ---
 
-## 4. 1943-as Magyar Utcai Plakátok, Erkélyzászlók és Egyedi Textúrák
+## 4. 41 Egyedi `DXT5 IWi v5` Textúra, 1943-as Plakátok & Zero-SP Kellékek
 
-A Tárnok utca házfalain, a Szentháromság téren és a Habsburg-kapun korhű **1943-as magyar hirdetmények** és I. kerületi zománcozott utcatáblák kaptak helyet, az erkélyekről és a Palota korinthoszi loggiájáról pedig CoD2-stílusú (Wehrmacht Balkenkreuz / Vaskereszt) tengelyhatalmi zászlók lógnak alá:
+A CoD2 1.3 motor a `.gdf` nélküli külső shader-neveknél hibaként számozott `$default` (fekete/fehér számkockás) placeholder textúrát jelenít meg, ezért **mind a 47 korábbi gyári brush-anyagot lecseréltük 41 saját fejlesztésű, domborzatilag árnyékolt (Sobel + napfény relief-baked) egyedi `DXT5 IWi v5` + bináris `phong_replace` materiállal** (`iwi_material_builder.py`), és minden SP-specifikus `misc_model`-t kizárólag Core-MP hitelesített XModelre (`26` db) vagy egyedi 3D `detail`-brush szerkezetre (`3D csillárok`, `templomi padok`, `asztalok/székek`, `kovácsoltvas kapu`, `Flak 88 üteg`) cseréltünk.
 
 ````carousel
 ![1943-as magyar Légoltalmi Hirdetmény – Elsötétítés és Óvóhely iránymutató](/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/budavar_poster_legoltalom.jpg)
@@ -104,7 +112,7 @@ A Tárnok utca házfalain, a Szentháromság téren és a Habsburg-kapun korhű 
 ![Erkélyekről és a Palota loggiájáról lelógó CoD2 tengelyhatalmi Wehrmacht zászló](/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/budavar_banner_axis.jpg)
 ````
 
-### Egyedi Seamless Építészeti `.iwi` Textúrák Válogatása
+### Egyedi Seamless Építészeti `.iwi` Textúrák Válogatása (`41` db csomagolva a `.iwd`-ben)
 ````carousel
 ![Zsolnay mázas pirogránit tetőcserép (Mátyás-templom)](/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/tex_zsolnay_roof_tiles_1796213371065.jpg)
 <!-- slide -->
@@ -117,33 +125,32 @@ A Tárnok utca házfalain, a Szentháromság téren és a Habsburg-kapun korhű 
 
 ---
 
-## 5. Mind a 6 Szektor „Lego-Szintű” Mikro-Architektúra Összesítése
+## 5. Mind a 7 Szektor (0–6) 3D Mikro-Architektúra Összesítése
 
 Minden szektorban a fő záró szerkezeti falak `structural` (`0`), míg az összes díszítő és építészeti mikro-elem `detail` (`134217728`, `caulk` érintkező hátoldalakkal) besorolást kapott — így elkerülhető a BSP-széttöredezés és a `MAX_MAP_VISIBILITY` hiba:
 
 | Szektor | Terület & Főbb 3D Részletek | Structural (`0`) | Detail (`134217728`) | Összes Brush | Z-Fight |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| **Szektor 0** | Zárt napos égbolt-héj, 360° budapesti panoráma, Duna & Lánchíd-pilon, alaplemez | 23 | 0 | **23** | **0** |
-| **Szektor 1** | Tárnok utca központi hub, 2 szintes barokk polgárház + erkélyek, nyugati házsor, járdaszegélyek, plakátok | 111 | 1 512 | **1 623** | **0** |
-| **Szektor 2** | Halászbástya terasz, Schulek-lépcső & harcos szobrok, 6 ikeroszlopos dunai árkádsor, 2 szintes Főtorony, Szent István lovasszobor (Bomba A) | 40 | 1 228 | **1 268** | **0** |
-| **Szektor 3** | Mátyás-templom: 12 támpillér fiálékkal, 3 bélletes Mária-kapu, gótikus rózsa/csúcslándzsa ablakok, 6 kötegelt belső pillér, 3 tornyú főoltár, Királyi Oratórium, 5 szintes Mátyás-torony | 28 | 527 | **555** | **0** |
-| **Szektor 4** | Keleti Dunai Bástyasétány 7 pártázattal & 6 vízköpővel, Turul-terasz & 3D kitárt szárnyú bronz Turul, 4 neobarokk Habsburg-kapu pillér vázákkal + 3D kovácsoltvas kerítés | 8 | 368 | **376** | **0** |
-| **Szektor 5** | Hunyadi-udvar, Hauszmann-pavilon, Mátyás kútja (medence, korinthoszi oszlopok, 3D bronz vadászcsoport, Bomba B), Oroszlános-kapu iker oroszlánokkal, Szent István-terem + Korinthoszi Loggia + 12 szögű Palotakupola | 20 | 709 | **729** | **0** |
-| **Szektor 6** | Föld alatti Budavári Kazamata: 5 bordás téglaboltozat zárókövekkel, tölgyfa dúcolás, 3D öntöttvas padlórács, lámpafülkék, 3×16 fokos lépcsőház kőmellvédekkel | 9 | 249 | **258** | **0** |
-| **ÖSSZESEN** | **Teljes `mp_budavar` (`44 532` soros `iwmap 4` `.map`)** | **239** | **4 593** (`95,1%`) | **4 832** | **0** |
+| **Szektor 0** | `±4608` égbolt-héj, 4-rétegű 3D Budapest (Várhegy, Víziváros, Duna + 3 híd, Országház, Bazilika, Gellért-hegy/Citadella, Budai-hegyek, `R=4250` 16-szögű horizont) | 22 | 599 | **621** | **0** |
+| **Szektor 1** | Tárnok utca központi hub, 2 szintes barokk polgárház + erkélyek, nyugati házsor, járdaszegélyek, 3D asztalok, plakátok | 111 | 1 517 | **1 628** | **0** |
+| **Szektor 2** | Halászbástya terasz, Schulek-lépcső & harcos szobrok, 6 ikeroszlopos dunai árkádsor, 2 szintes Főtorony, 3D bútorok, Szent István lovasszobor (Bomba A) | 40 | 1 270 | **1 310** | **0** |
+| **Szektor 3** | Mátyás-templom: 12 támpillér fiálékkal, 3 bélletes Mária-kapu, rózsa/csúcslándzsa ablakok, 3D padsorok & csillárok, 3 tornyú főoltár, Királyi Oratórium, 5 szintes Mátyás-torony | 28 | 552 | **580** | **0** |
+| **Szektor 4** | Keleti Dunai Bástyasétány 7 pártázattal & 6 vízköpővel, Turul-terasz & 3D bronz Turul, 4 neobarokk Habsburg-kapu pillér + 3D kovácsoltvas kapu & kerítés | 8 | 376 | **384** | **0** |
+| **Szektor 5** | Hunyadi-udvar, Hauszmann-pavilon, Mátyás kútja (Bomba B), Oroszlános-kapu, 3D Flak 88 üteg, Szent István-terem + Korinthoszi Loggia + 12 szögű Palotakupola | 20 | 739 | **759** | **0** |
+| **Szektor 6** | Föld alatti Budavári Kazamata: 5 bordás téglaboltozat, tölgyfa dúcolás, 3D öntöttvas padlórács, 3D fali lámpások, 3×16 fokos lépcsőház | 9 | 258 | **267** | **0** |
+| **ÖSSZESEN** | **Teljes `mp_budavar` (`51 000` soros `iwmap 4` `.map`)** | **238** | **5 311** (`95,7%`) | **5 549** | **0** |
 
 ---
 
 ## 6. Teljes Körű CoD2 1.3 Motor-, Textúra-, Játszhatósági és UX/UI Audit
 
-A lefordított [mp_budavar.d3dbsp](file:///home/antigravity/cod2_budavar/iwd_staging/maps/mp/mp_budavar.d3dbsp) és [zzz_mp_budavar.iwd](file:///home/antigravity/cod2_budavar/zzz_mp_budavar.iwd) csomagot a visszafejtett Call of Duty 2 v1.3 C++ betöltőrutinokkal ([verify_cod2_engine.cpp](file:///home/antigravity/cod2_budavar/tools/verify_cod2_engine.cpp) — `CM_LoadMapFromBsp` + `CMod_PartionLeafBrushes_r` + `R_LoadWorldInternal` + `R_DetermineLightmapCoupling`) és a teljes körű [cod2_qa_audit.py](file:///home/antigravity/cod2_budavar/tools/cod2_qa_audit.py) vizsgálórendszerrel validáltuk:
+A lefordított [mp_budavar.d3dbsp](file:///home/antigravity/cod2_budavar/iwd_staging/maps/mp/mp_budavar.d3dbsp) és [zzz_mp_budavar.iwd](file:///home/antigravity/cod2_budavar/zzz_mp_budavar.iwd) csomagot a visszafejtett Call of Duty 2 v1.3 C++ betöltőrutinokkal ([verify_cod2_engine.cpp](file:///home/antigravity/cod2_budavar/tools/verify_cod2_engine.cpp) — `CM_LoadMapFromBsp` + `CMod_PartionLeafBrushes_r` + `R_LoadWorldInternal` + `R_DetermineLightmapCoupling`) és a szigorított [cod2_qa_audit.py](file:///home/antigravity/cod2_budavar/tools/cod2_qa_audit.py) vizsgálórendszerrel validáltuk:
 
 | Ellenőrzési Terület | Vizsgált Paraméterek & Eredmény | Státusz |
 | :--- | :--- | :---: |
-| **Kimeneti `.iwd` csomag** | [zzz_mp_budavar.iwd](file:///home/antigravity/cod2_budavar/zzz_mp_budavar.iwd) (`3.73 MB`, 38 fájl, hibátlan ZIP CRC, előre perjeles útvonalak) | **PASS** |
-| **CoD2 1.3 C++ Oracle & Limitek** | `IBSP v4` (`13.62 MB`), Materials `67/1224`, Lightmap `2/31` (`8 192 KB`), **LightGrid `49 989` pont (`4` paletta, 8/8 saroktalálat)**, Planes `101/65536`, Brushes `1503/16384`, Surfaces `85` (`indexCount ≤ 28 000 < 32 767`), Vertices `75 774/524288`, Tris `37 690` (**`100% CW`**, `0` CCW, `0` degenerált), Static Models `47/65535`, Server GEntities `83/1024` | **PASS** |
-| **Zero Z-Fighting & `.map` Szintaxis** | **0** átfedő látható sík az összes 7 szektorban (0–6); `44 532` soros `iwmap 4`, `1 474` structural + `27 708` detail + `9 833` caulk felület, `0` NaN/Inf | **PASS** |
-| **Textúrák, Materialok & IWi v5** | `66` használt shader (`50` gyári CoD2 1.3, `0` `v_ironfence01`, tömör `duhoc_metal_bunkertrim` + `16` egyedi bináris material `samplerState=0x30` clamppel, kétoldalas `cull_none` zászlóval, pontos `infoParms` hangzásbitekkel + `16` `DXT5 IWi v5` teljes mip-lánccal), `0` `LIGHTMAP_NONE` `phong_replace` felületen, pontos `dP/du`/`dP/dv` tangent/binormal | **PASS** |
+| **Kimeneti `.iwd` csomag** | [zzz_mp_budavar.iwd](file:///home/antigravity/cod2_budavar/zzz_mp_budavar.iwd) (`5.32 MB`, `88` fájl, hibátlan ZIP CRC, előre perjeles útvonalak) | **PASS** |
+| **CoD2 1.3 C++ Oracle & Limitek** | `IBSP v4` (`14.50 MB`), Materials `45/1224`, Lightmap `2/31` (`8 192 KB`), **LightGrid `49 989` pont (`4` paletta, 8/8 saroktalálat)**, Planes `78/65536`, Brushes `1490/16384` (`Submodels=5`), Leafs `26`, LeafBrushNodes `1371`, Surfaces `68`, Vertices `88 896/524288`, Tris `43 984` (**`100% CW`**, `0` CCW, `0` degenerált), Static Models `26/65535` (100% Core-MP), Server GEntities `83/1024` | **PASS** |
+| **Zero Z-Fighting & `.map` Szintaxis** | **0** átfedő látható sík mind a 7 szektorban (0–6); `51 000` soros `iwmap 4`, `1 468` structural + `32 178` detail + `11 131` caulk felület, `0` NaN/Inf | **PASS** |
+| **Zero Számozott/Hiányzó Textúra & IWi v5** | `45` használt shader (`41` egyedi `budavar_*`/`loadscreen` bináris `phong_replace` material + `41` teljes mip-láncos, Pillow `bcn` által dekódolt & `Image_LoadDxtc` vérifikált `DXT5 IWi v5` textúra; + kizárólag `sky_toujane` és eszköz-shaderek), **`0` külső `.gdf` brush-material**, `0` `LIGHTMAP_NONE` non-sky felület | **PASS** |
 | **Játszhatóság, 76 Spawn & 5 Mód** | `DM` (16), `TDM` (20), `SD` (20 + Bomba A/B + `bombtrigger`), `CTF` (20 + 2 zászló), `HQ` (5 rádió `level.radio[0..4]`) — mind a **76 spawn**, az **5 HQ rádió**, a **2 CTF zászló** és **13 kulcs-ajtó/átjáró** ütközés-, lebegés- és telefrag-mentes | **PASS** |
-| **GSC / FX / Sun / Arena Runtime** | `mp_budavar.gsc` gyári CoD2 `level.radio` HQ támogatás (nincs `xmodel/` prefixű `script_model` a BSP-ben), `mp_budavar_fx.gsc` 4-paraméteres `loopfx(..., fxPos2)`, `classname`-első entitássorrend, tiszta ASCII `.arena`, validált `sun`/`sun_flare` shaderek | **PASS** |
-| **3D WebGL Előnézet UX/UI** | [budavar_3d_preview.html](file:///home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/budavar_3d_preview.html) (`765 KB`), valós **`gl.enable(gl.CULL_FACE)` backface-cullinggal**, 100% CSP-tiszta, `node --check` hibátlan, `Uint16` index-biztonság, **10/10** akadálymentes kameranézet | **PASS** |
+| **3D WebGL Előnézet UX/UI** | [budavar_3d_preview.html](file:///home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/budavar_3d_preview.html) (`1 021 KB`), `40` beágyazott WebP textúra, `88 896` vertex / `43 984` tri, valós `gl.enable(gl.CULL_FACE)`, 100% CSP-tiszta, **10/10** akadálymentes kameranézet (`±4050` repülési tér) | **PASS** |

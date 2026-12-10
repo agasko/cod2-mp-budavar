@@ -1,17 +1,43 @@
 #!/usr/bin/python3
 """
-Packs web_preview/mp_budavar_scene.json into compact gzipped base64 SCENE_META_GZ and SCENE_BIN_GZ
-and updates SCENE_META_GZ / SCENE_BIN_GZ in budavar_3d_preview.html.
+Packs web_preview/mp_budavar_scene.json into compact gzipped base64 SCENE_META_GZ and SCENE_BIN_GZ,
+packages all web_preview/textures/budavar_*.jpg into WebP base64 data URIs (CUSTOM_TEX_URIS),
+and updates budavar_3d_preview.html cleanly.
 """
 
+import io
+import os
 import re
+import glob
 import json
 import gzip
 import base64
 import numpy as np
+from PIL import Image
 
 SCENE_JSON   = "/home/antigravity/cod2_budavar/web_preview/mp_budavar_scene.json"
+WEB_TEX_DIR  = "/home/antigravity/cod2_budavar/web_preview/textures"
 PREVIEW_HTML = "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5851d506-215e-4ad8-b17d-62ad3fadbb2f/budavar_3d_preview.html"
+
+
+def build_custom_tex_uris() -> dict[str, str]:
+    uris = {}
+    for p in sorted(glob.glob(os.path.join(WEB_TEX_DIR, "budavar_*.jpg"))):
+        mat_name = os.path.splitext(os.path.basename(p))[0]
+        img = Image.open(p).convert("RGB")
+        if "vista" in mat_name:
+            target_sz, q = (512, 256), 80
+        elif "banner" in mat_name:
+            target_sz, q = (128, 256), 82
+        elif "poster" in mat_name or "sign" in mat_name:
+            target_sz, q = (256, 256), 82
+        else:
+            target_sz, q = (128, 128), 78
+        buf = io.BytesIO()
+        img.resize(target_sz, Image.Resampling.LANCZOS).save(buf, format="WEBP", quality=q)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        uris[mat_name] = f"data:image/webp;base64,{b64}"
+    return uris
 
 
 def sync_preview():
@@ -85,15 +111,18 @@ def sync_preview():
     meta_bytes = json.dumps({"m": meta_m, "e": meta_e}, separators=(",", ":")).encode("utf-8")
     meta_gz_b64 = base64.b64encode(gzip.compress(meta_bytes, compresslevel=9)).decode("ascii")
     bin_gz_b64  = base64.b64encode(gzip.compress(bytes(bin_chunks), compresslevel=9)).decode("ascii")
+    tex_uris = build_custom_tex_uris()
+    tex_json = json.dumps(tex_uris, separators=(",", ":"), sort_keys=True)
 
     html = open(PREVIEW_HTML, "r", encoding="utf-8").read()
     html = re.sub(r'const SCENE_META_GZ = "[^"]+";', f'const SCENE_META_GZ = "{meta_gz_b64}";', html, count=1)
     html = re.sub(r'const SCENE_BIN_GZ = "[^"]+";',  f'const SCENE_BIN_GZ = "{bin_gz_b64}";',  html, count=1)
+    html = re.sub(r'const CUSTOM_TEX_URIS = \{.*?\};', f'const CUSTOM_TEX_URIS = {tex_json};',  html, count=1)
     with open(PREVIEW_HTML, "w", encoding="utf-8") as f:
         f.write(html)
 
     st = scene["stats"]
-    print(f"[WEBGL SYNCED] vertices={st['vertices']}, triangles={st['triangles']}, html_size={len(html)//1024} KB")
+    print(f"[WEBGL SYNCED] vertices={st['vertices']}, triangles={st['triangles']}, textures={len(tex_uris)}, html_size={len(html)//1024} KB")
 
 
 if __name__ == "__main__":

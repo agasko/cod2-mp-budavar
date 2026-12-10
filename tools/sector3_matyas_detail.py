@@ -444,10 +444,9 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     for cand_x in (-718.0, -554.0):
         m.add_detail_box(cand_x - 6.0, 1222.0, 80.0, cand_x + 6.0, 1234.0, 132.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
 
-    # Carved Oak Church Pews (with solid 38u crouch cover, clear of spawns (-640,928) & (-640,1088)!)
+    # Carved Oak Church Pews (3D carved oak detail brushes + 38u crouch cover, clear of spawns!)
     for pew_y in (696.0, 816.0, 1020.0):
-        m.add_misc_model("caen_churchpew_01", (-636, pew_y, 64), (0, 90, 0))
-        m.add_box(-700.0, pew_y - 14.0, 64.0, -572.0, pew_y + 14.0, 102.0, mat_all="clip", render=False, detail=True)
+        m.add_church_pew(-636.0, pew_y, 64.0)
 
     # --- Playable L-Shaped Royal Oratory Gallery (Z = +176) ---
     # 14-step micro-detailed interior stone stairs [X=-948..-784, Y=604..664, Z=64..176] (8u rise, 2u nosing!)
@@ -470,9 +469,9 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     m.add_detail_box(-784.0, 672.0, 208.0, -490.0, 688.0, 214.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
     m.add_box(-782.0, 674.0, 184.0, -492.0, 686.0, 208.0, mat_all="clip_player", render=False, detail=True)
 
-    # Interior Warm Gothic Chandelier Lighting
-    m.add_misc_model("light_lampornate_on", (-636, 860, 260), (0, 0, 0))
-    m.add_misc_model("light_lampornate_on", (-636, 1100, 260), (0, 0, 0))
+    # Interior Warm Gothic Chandelier Lighting (suspended from ceiling at Z=288)
+    m.add_chandelier_prop(-636.0,  860.0, 288.0, drop=44.0)
+    m.add_chandelier_prop(-636.0, 1100.0, 288.0, drop=44.0)
     m.add_point_light((-636.0, 860.0, 224.0),  (1.0, 0.86, 0.62), 420.0)
     m.add_point_light((-636.0, 1180.0, 204.0), (1.0, 0.84, 0.56), 360.0)
     m.add_point_light((-424.0, 880.0, 224.0),  (1.0, 0.88, 0.68), 260.0)

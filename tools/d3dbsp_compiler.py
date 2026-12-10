@@ -56,7 +56,7 @@ LUMP_PATHCONNECTIONS     = 38
 
 # Material surface & content flags (CoD2 1.3 infoParms — verified against cod2-materials.md §11)
 MATERIAL_FLAGS_DB = {
-    # Tool & Sky materials
+    # Tool & Sky materials (ONLY non-budavar_* brush materials permitted!)
     "caulk":              (0x00000080, 0x00000001),  # noDraw, solid
     "nodraw":             (0x00000080, 0x00000001),
     "clip":               (0x00000080, 0x00012080),  # playerClip | bulletClip | missileClip
@@ -65,10 +65,8 @@ MATERIAL_FLAGS_DB = {
     "ladder":             (0x00000088, 0x00000001),  # ladder | noDraw, solid
     "trigger":            (0x00000080, 0x40000000),  # trigger contents
     "sky_toujane":        (0x00000004, 0x00000800),  # sky
-    "sky_rhinecrossing":  (0x00000004, 0x00000800),
-    "water_duhoc":        (20 << 20,   0x00000020),  # water (20<<20)
 
-    # Custom Budapest vistas & decals (surfaceFlags match binary materials/ files 1:1)
+    # Original 15 custom Budapest world materials (surfaceFlags match binary materials/ files 1:1)
     "budavar_vista_east":        (0x00000000, 0x00000001),
     "budavar_vista_north":       (0x00000000, 0x00000001),
     "budavar_vista_south":       (0x00000000, 0x00000001),
@@ -84,32 +82,121 @@ MATERIAL_FLAGS_DB = {
     "budavar_poster_stuhmer":    (15 << 20,   0x00000001),  # paper
     "budavar_sign_utcatabla":    (13 << 20,   0x00000001),  # enamel metal
     "budavar_banner_axis":       ( 4 << 20,   0x00000001),  # cloth
+
+    # 25 relief-baked Budapest architectural & landscape materials (v1.3 — zero stock brush dependencies)
+    "budavar_trim_limestone":    (17 << 20,   0x00000001),  # rock
+    "budavar_dark_oak":          (21 << 20,   0x00000001),  # wood
+    "budavar_wrought_iron":      (13 << 20,   0x00000001),  # metal
+    "budavar_column_fluted":     (17 << 20,   0x00000001),  # rock
+    "budavar_stair_tread":       (17 << 20,   0x00000001),  # rock
+    "budavar_stair_riser":       (17 << 20,   0x00000001),  # rock
+    "budavar_wood_step":         (21 << 20,   0x00000001),  # wood
+    "budavar_gothic_ashlar":     (17 << 20,   0x00000001),  # rock
+    "budavar_cliff_rock":        (17 << 20,   0x00000001),  # rock
+    "budavar_copper_slate":      (13 << 20,   0x00000001),  # metal
+    "budavar_terracotta_roof":   ( 2 << 20,   0x00000001),  # brick
+    "budavar_baroque_ochre":     (16 << 20,   0x00000001),  # plaster
+    "budavar_baroque_cream":     (16 << 20,   0x00000001),  # plaster
+    "budavar_castle_brick":      ( 2 << 20,   0x00000001),  # brick
+    "budavar_window_dark":       ( 9 << 20,   0x00000001),  # glass
+    "budavar_stained_glass":     ( 9 << 20,   0x00000001),  # glass
+    "budavar_paving_flagstone":  (17 << 20,   0x00000001),  # rock
+    "budavar_marble_checker":    (17 << 20,   0x00000001),  # rock
+    "budavar_royal_carpet":      ( 3 << 20,   0x00000001),  # carpet
+    "budavar_damask_wall":       (16 << 20,   0x00000001),  # plaster
+    "budavar_zsolnay_hearth":    ( 2 << 20,   0x00000001),  # brick
+    "budavar_coffered_ceiling":  (16 << 20,   0x00000001),  # plaster
+    "budavar_park_grass":        (10 << 20,   0x00000001),  # grass
+    "budavar_danube_water":      (20 << 20,   0x00000001),  # water
+    "budavar_city_facade":       ( 2 << 20,   0x00000001),  # brick
+}
+
+ALLOWED_NON_CUSTOM_MATS = {
+    "caulk", "nodraw", "clip", "clip_player", "clip_missile", "trigger", "ladder", "sky_toujane",
+}
+
+STOCK_TO_BUDAVAR_MAT = {
+    "mtl_caen_trim_ext_church_01":     "budavar_trim_limestone",
+    "mtl_caen_trim_church_int_01":     "budavar_trim_limestone",
+    "dawnville2_windowframe01":        "budavar_trim_limestone",
+    "dawnville2_windowframe02":        "budavar_trim_limestone",
+    "mtl_caen_church_altartablefront": "budavar_trim_limestone",
+    "duhoc_wood_beam1":                "budavar_dark_oak",
+    "dawnville2_wood_boards01":        "budavar_dark_oak",
+    "mtl_caen_ceiling_wood_01":        "budavar_dark_oak",
+    "mtl_caen_int_woodpanel":          "budavar_st_stephen_panel",
+    "duhoc_metal_bunkertrim":          "budavar_wrought_iron",
+    "mtl_caen_column_stone_01":        "budavar_column_fluted",
+    "mtl_caen_column_stone_02":        "budavar_column_fluted",
+    "mtl_caen_stair_run_ext_01":       "budavar_stair_tread",
+    "mtl_caen_stair_run_int_01":       "budavar_stair_tread",
+    "mtl_caen_stair_run_church_01":    "budavar_stair_tread",
+    "mtl_caen_stair_rise_ext_01":      "budavar_stair_riser",
+    "mtl_caen_stair_rise_int_01":      "budavar_stair_riser",
+    "mtl_caen_stair_rise_church_01":   "budavar_stair_riser",
+    "v_wood_step_top01":               "budavar_wood_step",
+    "v_wood_step_rise01":              "budavar_wood_step",
+    "mtl_caen_wall_ext_church_01":     "budavar_gothic_ashlar",
+    "v_stonewall01":                   "budavar_gothic_ashlar",
+    "duhoc_stone_wall":                "budavar_cliff_rock",
+    "mtl_caen_roof_slatebluegray_01":  "budavar_copper_slate",
+    "mtl_caen_roof_clay_red_01":       "budavar_terracotta_roof",
+    "dawnville2_clay_rooftiles01":     "budavar_terracotta_roof",
+    "dawnville2_plaster_wall03":       "budavar_baroque_ochre",
+    "mtl_caen_wall_ext_plaster_02":    "budavar_baroque_ochre",
+    "mtl_caen_wall_ext_plaster_01":    "budavar_baroque_cream",
+    "egypt_brick_red_arch1":           "budavar_castle_brick",
+    "egypt_brick_red_arch2":           "budavar_castle_brick",
+    "mtl_caen_wall_brickred_01":       "budavar_castle_brick",
+    "dawnville2_wartorn_brick03":      "budavar_castle_brick",
+    "mtl_black_window":                "budavar_window_dark",
+    "mtl_caen_window_ext_stainglass_01": "budavar_stained_glass",
+    "mtl_caen_window_ext_stainglass_02": "budavar_stained_glass",
+    "mtl_caen_floor_ext_01":           "budavar_paving_flagstone",
+    "mtl_caen_floor_int_stone_01":     "budavar_paving_flagstone",
+    "mtl_caen_floor_hexagontiles_01":  "budavar_paving_flagstone",
+    "mtl_caen_floor_int_church_01":    "budavar_marble_checker",
+    "mtl_caen_floor_int_carpet_01":    "budavar_royal_carpet",
+    "mtl_caen_int_wallpaper_01":       "budavar_damask_wall",
+    "v_fireplace01":                   "budavar_zsolnay_hearth",
+    "mtl_caen_ceiling_01":             "budavar_coffered_ceiling",
+    "mtl_caen_ceiling_02":             "budavar_coffered_ceiling",
+    "mtl_caen_fullgrass_01":           "budavar_park_grass",
+    "water_duhoc":                     "budavar_danube_water",
 }
 
 
+def resolve_material(name: str) -> str:
+    """Translates any external .gdf stock brush material into its guaranteed self-contained budavar_* asset."""
+    out = STOCK_TO_BUDAVAR_MAT.get(name, name)
+    if out not in ALLOWED_NON_CUSTOM_MATS and not out.startswith("budavar_"):
+        raise ValueError(f"Unverified external brush material '{out}' (originally '{name}') is blocked in v1.3!")
+    return out
+
+
 def infer_material_flags(name: str) -> tuple[int, int]:
+    name = resolve_material(name)
     if name in MATERIAL_FLAGS_DB:
         return MATERIAL_FLAGS_DB[name]
     nl = name.lower()
-    if "wood" in nl:
+    if "wood" in nl or "oak" in nl or "panel" in nl:
         return (21 << 20, 0x00000001)  # wood
-    if "brick" in nl or "rooftile" in nl or "clay" in nl:
+    if "brick" in nl or "rooftile" in nl or "clay" in nl or "hearth" in nl:
         return (2 << 20, 0x00000001)   # brick
-    if "plaster" in nl or "wallpaper" in nl:
+    if "plaster" in nl or "wallpaper" in nl or "damask" in nl or "ceiling" in nl or "baroque" in nl:
         return (16 << 20, 0x00000001)  # plaster
     if "carpet" in nl or "velvet" in nl:
         return (3 << 20, 0x00000001)   # carpet
     if "cloth" in nl or "banner" in nl:
         return (4 << 20, 0x00000001)   # cloth
-    if "glass" in nl or "stainglass" in nl:
+    if "glass" in nl or "stainglass" in nl or "window" in nl:
         return (9 << 20, 0x00000001)   # glass (opaque)
-    if "iron" in nl or "metal" in nl:
+    if "iron" in nl or "metal" in nl or "copper" in nl:
         return (13 << 20, 0x00000001)  # metal
     if "cobble" in nl or "asphalt" in nl or "sidewalk" in nl:
         return (22 << 20, 0x00000001)  # asphalt
     if "grass" in nl:
         return (10 << 20, 0x00000001)  # grass
-    # Default stone/rock
     return (17 << 20, 0x00000001)
 
 
@@ -240,13 +327,14 @@ class CoD2MapBuilder:
     ):
         assert x0 < x1 and y0 < y1 and z0 < z1, f"Degenerate box: {(x0,y0,z0)}..{(x1,y1,z1)}"
         all_keys = ("nx", "px", "ny", "py", "nz", "pz")
+        mat_all_r = resolve_material(mat_all)
         if visible_faces is not None:
             vis_set = set(visible_faces)
-            m = {k: (mat_all if k in vis_set else "caulk") for k in all_keys}
+            m = {k: (mat_all_r if k in vis_set else "caulk") for k in all_keys}
         else:
-            m = {k: mat_all for k in all_keys}
+            m = {k: mat_all_r for k in all_keys}
         if mats:
-            m.update(mats)
+            m.update({k: resolve_material(v) for k, v in mats.items()})
 
         ts_xy = tex_scale_xy if tex_scale_xy is not None else (tex_scale, tex_scale)
 
@@ -326,6 +414,7 @@ class CoD2MapBuilder:
         tex_rot: float = 0.0,
         collide: bool = True,
         casts_shadow: bool = True,
+        unlit: bool = False,
     ):
         """
         Adds a fine-grid architectural 'detail' brush (content flag 134217728 in .map)
@@ -337,6 +426,7 @@ class CoD2MapBuilder:
             mats=mats,
             tex_scale=tex_scale,
             collide=collide,
+            unlit=unlit,
             emit_map_brush=True,
             detail=True,
             visible_faces=visible_faces,
@@ -358,15 +448,20 @@ class CoD2MapBuilder:
         tex_scale: float = 64.0,
         detail: bool = True,
         collide: bool = True,
+        casts_shadow: bool = True,
+        unlit: bool = False,
     ):
         """
         Builds a genuine 5-sided sloped wedge brush (for weathered plinth drips, buttress caps,
-        chimney shoulders, roof slopes & angled shoes) in BOTH iwmap 4 (.map) AND IBSP v4 (.d3dbsp)!
+        chimney shoulders, roof slopes & angled hills) in BOTH iwmap 4 (.map) AND IBSP v4 (.d3dbsp)!
         """
         assert x0 < x1 and y0 < y1 and z0 < z1
+        mat_slope_r     = resolve_material(mat_slope)
+        mat_sides_r     = resolve_material(mat_sides)
+        mat_high_back_r = resolve_material(mat_high_back)
+        mat_bottom_r    = resolve_material(mat_bottom)
         dx, dy, dz = (x1 - x0), (y1 - y0), (z1 - z0)
         if slope_dir == "+x":
-            # Low at x0 (z=z0), high at x1 (z=z1): outward normal (-dz, 0, dx)
             ln = math.hypot(dz, dx)
             snrm = (-dz / ln, 0.0, dx / ln)
             sdist = snrm[0] * x0 + snrm[2] * z0
@@ -374,10 +469,9 @@ class CoD2MapBuilder:
             tri_ny = [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1)]
             tri_py = [(x1, y1, z0), (x0, y1, z0), (x1, y1, z1)]
             back_face = ("px", (1.0, 0.0, 0.0), [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)])
-            mats = {"nx": "caulk", "px": mat_high_back, "ny": mat_sides, "py": mat_sides, "nz": mat_bottom, "pz": "caulk"}
+            mats = {"nx": "caulk", "px": mat_high_back_r, "ny": mat_sides_r, "py": mat_sides_r, "nz": mat_bottom_r, "pz": "caulk"}
             tris = [(tri_ny, (0.0, -1.0, 0.0)), (tri_py, (0.0, 1.0, 0.0))]
         elif slope_dir == "-x":
-            # High at x0 (z=z1), low at x1 (z=z0): outward normal (+dz, 0, dx)
             ln = math.hypot(dz, dx)
             snrm = (dz / ln, 0.0, dx / ln)
             sdist = snrm[0] * x1 + snrm[2] * z0
@@ -385,10 +479,9 @@ class CoD2MapBuilder:
             tri_ny = [(x0, y0, z0), (x1, y0, z0), (x0, y0, z1)]
             tri_py = [(x1, y1, z0), (x0, y1, z0), (x0, y1, z1)]
             back_face = ("nx", (-1.0, 0.0, 0.0), [(x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)])
-            mats = {"nx": mat_high_back, "px": "caulk", "ny": mat_sides, "py": mat_sides, "nz": mat_bottom, "pz": "caulk"}
+            mats = {"nx": mat_high_back_r, "px": "caulk", "ny": mat_sides_r, "py": mat_sides_r, "nz": mat_bottom_r, "pz": "caulk"}
             tris = [(tri_ny, (0.0, -1.0, 0.0)), (tri_py, (0.0, 1.0, 0.0))]
         elif slope_dir == "+y":
-            # Low at y0 (z=z0), high at y1 (z=z1): outward normal (0, -dz, dy)
             ln = math.hypot(dz, dy)
             snrm = (0.0, -dz / ln, dy / ln)
             sdist = snrm[1] * y0 + snrm[2] * z0
@@ -396,10 +489,9 @@ class CoD2MapBuilder:
             tri_nx = [(x0, y1, z0), (x0, y0, z0), (x0, y1, z1)]
             tri_px = [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1)]
             back_face = ("py", (0.0, 1.0, 0.0), [(x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1)])
-            mats = {"nx": mat_sides, "px": mat_sides, "ny": "caulk", "py": mat_high_back, "nz": mat_bottom, "pz": "caulk"}
+            mats = {"nx": mat_sides_r, "px": mat_sides_r, "ny": "caulk", "py": mat_high_back_r, "nz": mat_bottom_r, "pz": "caulk"}
             tris = [(tri_nx, (-1.0, 0.0, 0.0)), (tri_px, (1.0, 0.0, 0.0))]
         elif slope_dir == "-y":
-            # High at y0 (z=z1), low at y1 (z=z0): outward normal (0, +dz, dy)
             ln = math.hypot(dz, dy)
             snrm = (0.0, dz / ln, dy / ln)
             sdist = snrm[1] * y1 + snrm[2] * z0
@@ -407,7 +499,7 @@ class CoD2MapBuilder:
             tri_nx = [(x0, y1, z0), (x0, y0, z0), (x0, y0, z1)]
             tri_px = [(x1, y0, z0), (x1, y1, z0), (x1, y0, z1)]
             back_face = ("ny", (0.0, -1.0, 0.0), [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)])
-            mats = {"nx": mat_sides, "px": mat_sides, "ny": mat_high_back, "py": "caulk", "nz": mat_bottom, "pz": "caulk"}
+            mats = {"nx": mat_sides_r, "px": mat_sides_r, "ny": mat_high_back_r, "py": "caulk", "nz": mat_bottom_r, "pz": "caulk"}
             tris = [(tri_nx, (-1.0, 0.0, 0.0)), (tri_px, (1.0, 0.0, 0.0))]
         else:
             raise ValueError(slope_dir)
@@ -416,20 +508,22 @@ class CoD2MapBuilder:
             mins=(x0, y0, z0),
             maxs=(x1, y1, z1),
             materials=mats,
-            bevel_planes=[(snrm, sdist, mat_slope)],
+            bevel_planes=[(snrm, sdist, mat_slope_r)],
             is_detail=detail,
+            non_colliding=(not collide),
             tex_scale=(tex_scale, tex_scale),
             sector_id=self.current_sector,
         ))
 
-        self.faces.append(QuadFace(verts=quad, normal=snrm, material=mat_slope, tex_scale=tex_scale, casts_shadow=collide, sector_id=self.current_sector))
-        if mat_sides != "caulk":
+        cs = (casts_shadow and collide)
+        self.faces.append(QuadFace(verts=quad, normal=snrm, material=mat_slope_r, tex_scale=tex_scale, unlit=unlit, casts_shadow=cs, sector_id=self.current_sector))
+        if mat_sides_r != "caulk":
             for tv, tn in tris:
-                self.faces.append(TriFace(verts=tv, normal=tn, material=mat_sides, tex_scale=tex_scale, casts_shadow=collide, sector_id=self.current_sector))
-        if mat_high_back != "caulk":
-            self.faces.append(QuadFace(verts=back_face[2], normal=back_face[1], material=mat_high_back, tex_scale=tex_scale, casts_shadow=collide, sector_id=self.current_sector))
-        if mat_bottom != "caulk":
-            self.faces.append(QuadFace(verts=[(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)], normal=(0.0, 0.0, -1.0), material=mat_bottom, tex_scale=tex_scale, casts_shadow=collide, sector_id=self.current_sector))
+                self.faces.append(TriFace(verts=tv, normal=tn, material=mat_sides_r, tex_scale=tex_scale, unlit=unlit, casts_shadow=cs, sector_id=self.current_sector))
+        if mat_high_back_r != "caulk":
+            self.faces.append(QuadFace(verts=back_face[2], normal=back_face[1], material=mat_high_back_r, tex_scale=tex_scale, unlit=unlit, casts_shadow=cs, sector_id=self.current_sector))
+        if mat_bottom_r != "caulk":
+            self.faces.append(QuadFace(verts=[(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)], normal=(0.0, 0.0, -1.0), material=mat_bottom_r, tex_scale=tex_scale, unlit=unlit, casts_shadow=cs, sector_id=self.current_sector))
 
     def add_decal_panel(
         self,
@@ -442,6 +536,7 @@ class CoD2MapBuilder:
         unlit: bool = False,
     ):
         """Places a crisp 0-collision visual poster, street plaque, banner, or panorama panel."""
+        mat_r = resolve_material(material)
         u0, v0, u1, v1 = uv_rect
         uvs = [(u0, v1), (u1, v1), (u1, v0), (u0, v0)]
         if wall_axis == "nx":  # facing West (-X)
@@ -462,7 +557,7 @@ class CoD2MapBuilder:
         self.faces.append(QuadFace(
             verts=verts,
             normal=nrm,
-            material=material,
+            material=mat_r,
             uvs=uvs,
             unlit=unlit,
             casts_shadow=False,
@@ -472,9 +567,11 @@ class CoD2MapBuilder:
     def add_conical_roof(
         self,
         cx: float, cy: float, z_base: float, z_tip: float,
-        radius: float, sides: int, material: str, tex_scale: float = 128.0
+        radius: float, sides: int, material: str, tex_scale: float = 128.0,
+        collide: bool = True, casts_shadow: bool = True, unlit: bool = False,
     ):
-        """Creates an N-sided conical stone/slate spire."""
+        """Creates an N-sided conical stone/copper spire."""
+        mat_r = resolve_material(material)
         tip = np.array([cx, cy, z_tip], dtype=np.float64)
         for i in range(sides):
             a0 = 2.0 * math.pi * i / sides
@@ -486,37 +583,127 @@ class CoD2MapBuilder:
             self.faces.append(TriFace(
                 verts=[tuple(p0), tuple(p1), tuple(tip)],
                 normal=tuple(nrm),
-                material=material,
+                material=mat_r,
                 uvs=[(0.0, 1.0), (1.0, 1.0), (0.5, 0.0)],
                 tex_scale=tex_scale,
-                casts_shadow=True,
+                unlit=unlit,
+                casts_shadow=(casts_shadow and collide),
                 sector_id=self.current_sector,
             ))
-        r_in = radius * 0.65
-        self.add_box(cx - r_in, cy - r_in, z_base, cx + r_in, cy + r_in, z_tip - 16.0, mat_all="clip", render=False, detail=True)
+        if collide:
+            r_in = radius * 0.65
+            self.add_box(cx - r_in, cy - r_in, z_base, cx + r_in, cy + r_in, z_tip - 16.0, mat_all="clip", render=False, detail=True)
 
     def add_gable_roof(
         self,
         x0: float, y0: float, x1: float, y1: float, z_eave: float, z_ridge: float,
-        ridge_axis: str, mat_roof: str, mat_gable: str, tex_scale: float = 128.0, detail: bool = False
+        ridge_axis: str, mat_roof: str, mat_gable: str, tex_scale: float = 128.0,
+        detail: bool = False, collide: bool = True, casts_shadow: bool = True, unlit: bool = False,
     ):
         """Creates a real 2-wedge pitched gable roof in BOTH .map (iwmap 4) AND .d3dbsp!"""
         if ridge_axis == "y":
             xm = round(0.5 * (x0 + x1))
-            self.add_sloped_wedge(x0, y0, z_eave, xm, y1, z_ridge, "+x", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail)
-            self.add_sloped_wedge(xm, y0, z_eave, x1, y1, z_ridge, "-x", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail)
+            self.add_sloped_wedge(x0, y0, z_eave, xm, y1, z_ridge, "+x", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail, collide=collide, casts_shadow=casts_shadow, unlit=unlit)
+            self.add_sloped_wedge(xm, y0, z_eave, x1, y1, z_ridge, "-x", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail, collide=collide, casts_shadow=casts_shadow, unlit=unlit)
         else:
             ym = round(0.5 * (y0 + y1))
-            self.add_sloped_wedge(x0, y0, z_eave, x1, ym, z_ridge, "+y", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail)
-            self.add_sloped_wedge(x0, ym, z_eave, x1, y1, z_ridge, "-y", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail)
+            self.add_sloped_wedge(x0, y0, z_eave, x1, ym, z_ridge, "+y", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail, collide=collide, casts_shadow=casts_shadow, unlit=unlit)
+            self.add_sloped_wedge(x0, ym, z_eave, x1, y1, z_ridge, "-y", mat_roof, mat_sides=mat_gable, mat_high_back="caulk", mat_bottom="caulk", tex_scale=tex_scale, detail=detail, collide=collide, casts_shadow=casts_shadow, unlit=unlit)
+
+    # -------------------------------------------------------------------------
+    # ZERO-Z-FIGHT 3D DETAIL-BRUSH ARCHITECTURAL PROP BUILDERS (REPLACE SP XMODELS)
+    # -------------------------------------------------------------------------
+    def add_church_pew(self, cx: float, cy: float, z0: float):
+        """3D carved dark-oak Gothic church pew (replaces SP-only caen_churchpew_01)."""
+        W = "budavar_dark_oak"
+        # Two carved end standards [X: cx-56..cx-51 & cx+51..cx+56, Y: cy-14..cy+14, Z: z0..z0+36]
+        self.add_detail_box(cx - 56.0, cy - 14.0, z0, cx - 51.0, cy + 14.0, z0 + 36.0, W, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+        self.add_detail_box(cx + 51.0, cy - 14.0, z0, cx + 56.0, cy + 14.0, z0 + 36.0, W, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+        # Carved seat plank between end standards [Z=z0+15..z0+18]
+        self.add_detail_box(cx - 51.0, cy - 12.0, z0 + 15.0, cx + 51.0, cy + 10.0, z0 + 18.0, W, visible_faces=("ny", "nz", "pz"), tex_scale=48.0)
+        # Slatted backrest strictly behind seat [Y=cy+10..cy+14, Z=z0+15..z0+35]
+        self.add_detail_box(cx - 51.0, cy + 10.0, z0 + 15.0, cx + 51.0, cy + 14.0, z0 + 35.0, W, visible_faces=("ny", "py", "nz", "pz"), tex_scale=48.0)
+
+    def add_wooden_table(self, cx: float, cy: float, z0: float, half_w: float = 34.0, half_d: float = 20.0):
+        """3D carved walnut & oak table (replaces SP-only furniture_duhoc_table)."""
+        TOP = "budavar_st_stephen_panel"
+        LEG = "budavar_dark_oak"
+        self.add_detail_box(cx - half_w, cy - half_d, z0 + 28.0, cx + half_w, cy + half_d, z0 + 32.0, TOP, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
+        for lx in (cx - half_w + 4.0, cx + half_w - 8.0):
+            for ly in (cy - half_d + 4.0, cy + half_d - 8.0):
+                self.add_detail_box(lx, ly, z0, lx + 4.0, ly + 4.0, z0 + 28.0, LEG, visible_faces=("nx", "px", "ny", "py"), tex_scale=24.0)
+
+    def add_wooden_chair(self, cx: float, cy: float, z0: float):
+        """3D carved oak café/guardroom chair (replaces SP-only furniture_duhoc_chair)."""
+        W = "budavar_dark_oak"
+        self.add_detail_box(cx - 10.0, cy - 10.0, z0 + 16.0, cx + 10.0, cy + 10.0, z0 + 19.0, W, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=24.0)
+        for lx in (cx - 9.0, cx + 6.0):
+            for ly in (cy - 9.0, cy + 6.0):
+                self.add_detail_box(lx, ly, z0, lx + 3.0, ly + 3.0, z0 + 16.0, W, visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0)
+        # Backrest uprights above seat
+        self.add_detail_box(cx - 9.0, cy + 7.0, z0 + 19.0, cx + 9.0, cy + 10.0, z0 + 36.0, W, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=24.0)
+
+    def add_chandelier_prop(self, cx: float, cy: float, z_top: float, drop: float = 28.0):
+        """3D ornate wrought-iron chandelier with 4 glowing lantern bulbs (replaces light_lampornate_on)."""
+        IRON = "budavar_wrought_iron"
+        GLOW = "budavar_stained_glass"
+        # Vertical chain stem strictly below ceiling plane z_top
+        self.add_detail_box(cx - 1.5, cy - 1.5, z_top - drop, cx + 1.5, cy + 1.5, z_top, IRON, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=16.0, collide=False, casts_shadow=False)
+        # Horizontal iron crossbar ring [Z = z_top - drop - 3 .. z_top - drop]
+        self.add_detail_box(cx - 18.0, cy - 2.0, z_top - drop - 3.0, cx + 18.0, cy + 2.0, z_top - drop, IRON, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False, casts_shadow=False)
+        self.add_detail_box(cx - 2.0, cy - 18.0, z_top - drop - 3.0, cx + 2.0, cy - 2.0, z_top - drop, IRON, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=16.0, collide=False, casts_shadow=False)
+        self.add_detail_box(cx - 2.0, cy + 2.0, z_top - drop - 3.0, cx + 2.0, cy + 18.0, z_top - drop, IRON, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=16.0, collide=False, casts_shadow=False)
+        for gx, gy in ((cx - 15.0, cy), (cx + 15.0, cy), (cx, cy - 15.0), (cx, cy + 15.0)):
+            self.add_detail_box(gx - 2.5, gy - 2.5, z_top - drop, gx + 2.5, gy + 2.5, z_top - drop + 6.0, GLOW, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False, casts_shadow=False, unlit=True)
+
+    def add_wall_lantern_prop(self, wall_x: float, cy: float, zc: float, side: str = "+x"):
+        """3D wrought-iron wall lantern offset cleanly clear of wall plane (replaces prop_lamp01_on)."""
+        IRON = "budavar_wrought_iron"
+        GLOW = "budavar_stained_glass"
+        if side == "+x":
+            self.add_detail_box(wall_x, cy - 1.5, zc + 4.0, wall_x + 12.0, cy + 1.5, zc + 7.0, IRON, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False, casts_shadow=False)
+            self.add_detail_box(wall_x + 6.0, cy - 4.0, zc - 6.0, wall_x + 14.0, cy + 4.0, zc + 4.0, GLOW, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=16.0, collide=False, casts_shadow=False, unlit=True)
+            self.add_detail_box(wall_x + 5.0, cy - 5.0, zc + 4.0, wall_x + 15.0, cy + 5.0, zc + 8.0, IRON, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False, casts_shadow=False)
+        elif side == "-x":
+            self.add_detail_box(wall_x - 12.0, cy - 1.5, zc + 4.0, wall_x, cy + 1.5, zc + 7.0, IRON, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False, casts_shadow=False)
+            self.add_detail_box(wall_x - 14.0, cy - 4.0, zc - 6.0, wall_x - 6.0, cy + 4.0, zc + 4.0, GLOW, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=16.0, collide=False, casts_shadow=False, unlit=True)
+            self.add_detail_box(wall_x - 15.0, cy - 5.0, zc + 4.0, wall_x - 5.0, cy + 5.0, zc + 8.0, IRON, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False, casts_shadow=False)
+
+    def add_wrought_iron_gate(self, x0: float, x1: float, y_mid: float, z0: float, height: float = 112.0):
+        """Half-open ornate Habsburg Gate wrought-iron wing clearly inset from doorway jambs (replaces caen_fence_gate_1)."""
+        IRON = "budavar_wrought_iron"
+        self.add_detail_box(x0, y_mid - 2.5, z0, x0 + 4.0, y_mid + 2.5, z0 + height + 8.0, IRON, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+        self.add_detail_box(x0 + 4.0, y_mid - 2.0, z0 + 6.0, x1, y_mid + 2.0, z0 + 12.0, IRON, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0)
+        self.add_detail_box(x0 + 4.0, y_mid - 2.0, z0 + height - 8.0, x1, y_mid + 2.0, z0 + height, IRON, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0)
+        for px in range(int(x0 + 14), int(x1), 10):
+            self.add_detail_box(float(px), y_mid - 1.5, z0 + 12.0, float(px + 3), y_mid + 1.5, z0 + height - 8.0, IRON, visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
+
+    def add_flak88_emplacement(self, cx: float, cy: float, z0: float):
+        """Detailed 3D German 8.8cm Flak 36 AA gun emplacement (replaces SP-only german_artillery_flak88_static)."""
+        IRON = "budavar_wrought_iron"
+        # Cruciform outrigger base (center block + 4 disjoint arms, nz caulked on z0!)
+        self.add_detail_box(cx - 12.0, cy - 12.0, z0, cx + 12.0, cy + 12.0, z0 + 10.0, IRON, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+        self.add_detail_box(cx - 56.0, cy - 6.0, z0, cx - 12.0, cy + 6.0, z0 + 8.0, IRON, visible_faces=("nx", "ny", "py", "pz"), tex_scale=32.0)
+        self.add_detail_box(cx + 12.0, cy - 6.0, z0, cx + 56.0, cy + 6.0, z0 + 8.0, IRON, visible_faces=("px", "ny", "py", "pz"), tex_scale=32.0)
+        self.add_detail_box(cx - 6.0, cy - 56.0, z0, cx + 6.0, cy - 12.0, z0 + 8.0, IRON, visible_faces=("nx", "px", "ny", "pz"), tex_scale=32.0)
+        self.add_detail_box(cx - 6.0, cy + 12.0, z0, cx + 6.0, cy + 56.0, z0 + 8.0, IRON, visible_faces=("nx", "px", "py", "pz"), tex_scale=32.0)
+        # Turntable pedestal [Z=10..34] + gun cradle [Z=34..52]
+        self.add_detail_box(cx - 10.0, cy - 10.0, z0 + 10.0, cx + 10.0, cy + 10.0, z0 + 34.0, IRON, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
+        self.add_detail_box(cx - 16.0, cy - 12.0, z0 + 34.0, cx + 16.0, cy + 12.0, z0 + 52.0, IRON, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+        # Armoured gun shield pointing North [Y=cy+12..cy+18, X=cx-28..cx+28, Z=22..68]
+        self.add_detail_box(cx - 28.0, cy + 12.0, z0 + 22.0, cx + 28.0, cy + 18.0, z0 + 68.0, IRON, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
+        # Long 88mm gun barrel & recoil recuperator protruding North [+Y]
+        self.add_detail_box(cx - 3.0, cy + 18.0, z0 + 44.0, cx + 3.0, cy + 96.0, z0 + 50.0, IRON, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=32.0)
+        self.add_detail_box(cx - 2.0, cy + 96.0, z0 + 45.0, cx + 2.0, cy + 148.0, z0 + 49.0, IRON, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=24.0)
+        self.add_box(cx - 48.0, cy - 48.0, z0, cx + 48.0, cy + 48.0, z0 + 64.0, mat_all="clip", render=False, detail=True)
 
     def add_stairs(
         self,
         x0: float, y0: float, x1: float, y1: float,
         z_bottom: float, z_top: float,
         direction: str,  # '+y', '-y', '+x', '-x'
-        mat_top: str = "mtl_caen_stair_run_ext_01",
-        mat_riser: str = "mtl_caen_stair_rise_ext_01",
+        mat_top: str = "budavar_stair_tread",
+        mat_riser: str = "budavar_stair_riser",
         mat_side: str = "budavar_soskut_stone",
         step_height: float = 8.0,
         nosing: float = 2.0,
@@ -528,6 +715,9 @@ class CoD2MapBuilder:
         Each step has a recessed riser block + an overhanging 2u-thick tread slab with front nosing,
         and caulk on all unseen rear/bottom/abutting faces (Zero Z-Fighting, smooth 8u walk-up).
         """
+        mat_top_r   = resolve_material(mat_top)
+        mat_riser_r = resolve_material(mat_riser)
+        mat_side_r  = resolve_material(mat_side)
         dz = z_top - z_bottom
         n_steps = max(2, int(round(dz / step_height)))
         sh = dz / n_steps
@@ -541,36 +731,35 @@ class CoD2MapBuilder:
             if direction == "+y":
                 sy0 = round(y0 + (y1 - y0) * (i / n_steps), 2)
                 sy1 = round(y0 + (y1 - y0) * ((i + 1) / n_steps), 2)
-                # Riser + core support (from z_bottom..zt_riser, non-overlapping with previous steps!)
                 vis_r = {"ny", "nx", "px"} - c_set
-                self.add_detail_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_side, visible_faces=vis_r, mats={"ny": mat_riser if "ny" in vis_r else "caulk"}, tex_scale=64.0)
+                self.add_detail_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_side_r, visible_faces=vis_r, mats={"ny": mat_riser_r if "ny" in vis_r else "caulk"}, tex_scale=64.0)
                 if zt_riser < zt:
                     vis_t = {"pz", "ny", "nz", "nx", "px"} - c_set
-                    self.add_detail_box(x0, sy0 - nosing, zt_riser, x1, sy1, zt, mat_top, visible_faces=vis_t, mats={"nx": mat_side if "nx" in vis_t else "caulk", "px": mat_side if "px" in vis_t else "caulk"}, tex_scale=64.0)
+                    self.add_detail_box(x0, sy0 - nosing, zt_riser, x1, sy1, zt, mat_top_r, visible_faces=vis_t, mats={"nx": mat_side_r if "nx" in vis_t else "caulk", "px": mat_side_r if "px" in vis_t else "caulk"}, tex_scale=64.0)
             elif direction == "-y":
                 sy1 = round(y1 - (y1 - y0) * (i / n_steps), 2)
                 sy0 = round(y1 - (y1 - y0) * ((i + 1) / n_steps), 2)
                 vis_r = {"py", "nx", "px"} - c_set
-                self.add_detail_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_side, visible_faces=vis_r, mats={"py": mat_riser if "py" in vis_r else "caulk"}, tex_scale=64.0)
+                self.add_detail_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_side_r, visible_faces=vis_r, mats={"py": mat_riser_r if "py" in vis_r else "caulk"}, tex_scale=64.0)
                 if zt_riser < zt:
                     vis_t = {"pz", "py", "nz", "nx", "px"} - c_set
-                    self.add_detail_box(x0, sy0, zt_riser, x1, sy1 + nosing, zt, mat_top, visible_faces=vis_t, mats={"nx": mat_side if "nx" in vis_t else "caulk", "px": mat_side if "px" in vis_t else "caulk"}, tex_scale=64.0)
+                    self.add_detail_box(x0, sy0, zt_riser, x1, sy1 + nosing, zt, mat_top_r, visible_faces=vis_t, mats={"nx": mat_side_r if "nx" in vis_t else "caulk", "px": mat_side_r if "px" in vis_t else "caulk"}, tex_scale=64.0)
             elif direction == "+x":
                 sx0 = round(x0 + (x1 - x0) * (i / n_steps), 2)
                 sx1 = round(x0 + (x1 - x0) * ((i + 1) / n_steps), 2)
                 vis_r = {"nx", "ny", "py"} - c_set
-                self.add_detail_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_side, visible_faces=vis_r, mats={"nx": mat_riser if "nx" in vis_r else "caulk"}, tex_scale=64.0)
+                self.add_detail_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_side_r, visible_faces=vis_r, mats={"nx": mat_riser_r if "nx" in vis_r else "caulk"}, tex_scale=64.0)
                 if zt_riser < zt:
                     vis_t = {"pz", "nx", "nz", "ny", "py"} - c_set
-                    self.add_detail_box(sx0 - nosing, y0, zt_riser, sx1, y1, zt, mat_top, visible_faces=vis_t, mats={"ny": mat_side if "ny" in vis_t else "caulk", "py": mat_side if "py" in vis_t else "caulk"}, tex_scale=64.0)
+                    self.add_detail_box(sx0 - nosing, y0, zt_riser, sx1, y1, zt, mat_top_r, visible_faces=vis_t, mats={"ny": mat_side_r if "ny" in vis_t else "caulk", "py": mat_side_r if "py" in vis_t else "caulk"}, tex_scale=64.0)
             elif direction == "-x":
                 sx1 = round(x1 - (x1 - x0) * (i / n_steps), 2)
                 sx0 = round(x1 - (x1 - x0) * ((i + 1) / n_steps), 2)
                 vis_r = {"px", "ny", "py"} - c_set
-                self.add_detail_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_side, visible_faces=vis_r, mats={"px": mat_riser if "px" in vis_r else "caulk"}, tex_scale=64.0)
+                self.add_detail_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_side_r, visible_faces=vis_r, mats={"px": mat_riser_r if "px" in vis_r else "caulk"}, tex_scale=64.0)
                 if zt_riser < zt:
                     vis_t = {"pz", "px", "nz", "ny", "py"} - c_set
-                    self.add_detail_box(sx0, y0, zt_riser, sx1 + nosing, y1, zt, mat_top, visible_faces=vis_t, mats={"ny": mat_side if "ny" in vis_t else "caulk", "py": mat_side if "py" in vis_t else "caulk"}, tex_scale=64.0)
+                    self.add_detail_box(sx0, y0, zt_riser, sx1 + nosing, y1, zt, mat_top_r, visible_faces=vis_t, mats={"ny": mat_side_r if "ny" in vis_t else "caulk", "py": mat_side_r if "py" in vis_t else "caulk"}, tex_scale=64.0)
             else:
                 raise ValueError(direction)
         # Smooth player clip ramp underneath/flush with nosings for effortless CoD2 strafe-climbing
@@ -635,8 +824,10 @@ class CoD2MapBuilder:
         occluder_mins = []
         occluder_maxs = []
         for b in self.world_brushes:
+            if b.non_colliding:
+                continue
             mats_set = set(b.materials.values())
-            if mats_set.issubset({"caulk", "clip", "clip_player", "clip_missile", "trigger", "ladder", "sky_toujane", "sky_rhinecrossing"}):
+            if mats_set.issubset({"caulk", "clip", "clip_player", "clip_missile", "trigger", "ladder", "sky_toujane"}):
                 continue
             if any(m.startswith("sky_") or m.startswith("budavar_vista_") for m in mats_set):
                 continue
@@ -665,10 +856,9 @@ class CoD2MapBuilder:
         bright_tile_jobs = []
 
         for f_idx, f in enumerate(self.faces):
-            # ONLY sky_* and water_* materials use LIGHTMAP_NONE (31) in CoD2 1.3!
-            # All phong_replace world surfaces (including Budapest vistas, Chain Bridge, valley grass,
-            # and stained glass) MUST reference a valid lightmap page 0..N-1 for DX9 & DX7 shaders!
-            is_non_lmap_shader = f.material.startswith("sky_") or f.material.startswith("water_")
+            # ONLY sky_* shaders use LIGHTMAP_NONE (31); all phong_replace surfaces
+            # (including vistas, sunlit Danube water, stained glass, and Sector 0 bridges) use valid 0..N-1 tiles!
+            is_non_lmap_shader = f.material.startswith("sky_")
             if is_non_lmap_shader:
                 face_lids.append(LIGHTMAP_NONE)
                 face_lmap_uvs.append([(0.5, 0.5)] * len(f.verts))
@@ -1039,10 +1229,13 @@ class CoD2MapBuilder:
 
                 mname = [k for k, v in mat_to_idx.items() if v == mid][0]
                 w_pos, w_nrm, w_uv, w_col, w_idx = [], [], [], [], []
+                has_unlit = False
 
                 while chunk_start < len(flist) and soup_vert_cnt + 4 <= 10000 and soup_idx_cnt + 6 <= 28000:
                     f_idx, f = flist[chunk_start]
                     chunk_start += 1
+                    if f.unlit:
+                        has_unlit = True
 
                     n_vec, t_vec, b_vec = self._tangent_basis(f.normal)
                     luvs = face_lmap_uvs[f_idx]
@@ -1128,7 +1321,7 @@ class CoD2MapBuilder:
                 surf_bounds.append((s_min, s_max))
                 web_meshes.append({
                     "material": mname,
-                    "unlit": (lid == LIGHTMAP_NONE or mname.startswith("budavar_vista_") or "stainglass" in mname),
+                    "unlit": (lid == LIGHTMAP_NONE or has_unlit or mname.startswith("budavar_vista_") or mname in ("budavar_stained_glass", "budavar_danube_water")),
                     "pos": w_pos,
                     "nrm": w_nrm,
                     "uv": w_uv,
