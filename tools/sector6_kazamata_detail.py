@@ -21,34 +21,65 @@ def _add_stairwell_parapet_frame(
     m: CoD2MapBuilder,
     x0: float, x1: float,
     y0: float, y1: float,
-    open_side: str,  # '+y' (exits North at y1) or '-y' (exits South at y0)
+    open_side: str,  # '+y' (exits North at y1), '-y' (exits South at y0), or '+x' (exits East at x1)
     mat_wall: str = "budavar_soskut_stone",
-    mat_cap: str  = "mtl_caen_trim_ext_church_01",
+    mat_cap: str  = "budavar_trim_limestone",
 ):
     """
     Constructs a 3-sided carved limestone/ashlar stairwell guard parapet (42u crouch height)
-    with overhanging molded coping and 4 corner stone newel posts around a Kazamata ground exit.
+    with overhanging molded coping and entrance stone newel posts around a Kazamata ground exit.
     """
     t = 14.0
     h = 42.0
     h_body = h - 6.0
 
-    # Keep entire 3-sided guard parapet strictly inside [y0..y1] so it NEVER encroaches on Sector 1 sidewalks/curbs at Y=352 / Y=-416!
     if open_side == "+y":
-        # Close South drop-off inside [y0..y0+t]; flanking walls run [y0+t..y1]
-        side_y0, side_y1 = y0 + t, y1
-        m.add_detail_box(x0 - t, y0, 0.0, x1 + t, y0 + t, h_body, mat_wall, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
-        m.add_detail_box(x0 - t - 2.0, y0, h_body, x1 + t + 2.0, y0 + t, h, mat_cap, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
-        # Structural shaft drop-apron bridging the stairwell cutout under the back guard wall [Z=-16..0]
-        m.add_detail_box(x0, y0, -16.0, x1, y0 + t, 0.0, mat_wall, visible_faces=("py", "nz"), tex_scale=48.0)
-        newel_ys = (y1 + 1.0, y1 + 17.0)
-    else:
-        # Close North drop-off inside [y1-t..y1]; flanking walls run [y0..y1-t]
-        side_y0, side_y1 = y0, y1 - t
-        m.add_detail_box(x0 - t, y1 - t, 0.0, x1 + t, y1, h_body, mat_wall, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
-        m.add_detail_box(x0 - t - 2.0, y1 - t, h_body, x1 + t + 2.0, y1, h, mat_cap, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
-        m.add_detail_box(x0, y1 - t, -16.0, x1, y1, 0.0, mat_wall, visible_faces=("ny", "nz"), tex_scale=48.0)
-        newel_ys = (y0 - 17.0, y0 - 1.0)
+        # South back wall sits cleanly on Z=0 at Y in [y0-t..y0], leaving Y >= y1 100% open!
+        m.add_detail_box(x0, y0 - t, 0.0, x1, y0, h_body, mat_wall, visible_faces=("ny", "py"), tex_scale=48.0)
+        m.add_detail_box(x0 - t - 2.0, y0 - t - 2.0, h_body, x1 + t + 2.0, y0, h, mat_cap, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
+        # West flanking wall (split Z=0..6 on [y0..y1-16] to avoid Z-fighting Sector 1's Z=0..6 sidewalk at Y<=352, X<=-704!)
+        m.add_detail_box(x0 - t, y0, 0.0, x0, y1 - 16.0, 6.0, mat_wall, visible_faces=("nx", "px"), tex_scale=48.0)
+        m.add_detail_box(x0 - t, y0 - t, 6.0, x0, y1 - 16.0, h_body, mat_wall, visible_faces=("nx", "px", "ny"), tex_scale=48.0)
+        # East flanking wall
+        m.add_detail_box(x1, y0 - t, 0.0, x1 + t, y1 - 16.0, h_body, mat_wall, visible_faces=("nx", "px", "ny"), tex_scale=48.0)
+        # Flanking coping caps
+        for px0, px1 in ((x0 - t - 2.0, x0 + 2.0), (x1 - 2.0, x1 + t + 2.0)):
+            m.add_detail_box(px0, y0, h_body, px1, y1 - 16.0, h, mat_cap, visible_faces=("nx", "px", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
+        # Twin North entrance newel posts flush at Y=y1 (leaves Y in [y1..560] 100% open 64u deep!)
+        for nx0, nx1, cx0, cx1 in (
+            (x0 - t - 2.0, x0, x0 - t - 4.0, x0 + 2.0),
+            (x1, x1 + t + 2.0, x1 - 2.0, x1 + t + 4.0),
+        ):
+            m.add_detail_box(nx0, y1 - 16.0, 0.0, nx1, y1, h + 2.0, mat_wall, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
+            m.add_detail_box(cx0, y1 - 18.0, h + 2.0, cx1, y1, h + 8.0, mat_cap, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
+        return
+
+    if open_side == "+x":
+        # West back wall sits cleanly on Z=0 at X in [x0-t..x0], leaving East landing X >= x1 100% open!
+        m.add_detail_box(x0 - t, y0, 0.0, x0, y1, h_body, mat_wall, visible_faces=("nx", "px"), tex_scale=48.0)
+        m.add_detail_box(x0 - t - 2.0, y0 - t - 2.0, h_body, x0, y1 + t + 2.0, h, mat_cap, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
+        # South & North flanking parapet walls along [x0-t..x1-16]
+        for py0, py1, cy0, cy1 in (
+            (y0 - t, y0, y0 - t - 2.0, y0 + 2.0),
+            (y1, y1 + t, y1 - 2.0, y1 + t + 2.0),
+        ):
+            m.add_detail_box(x0 - t, py0, 0.0, x1 - 16.0, py1, h_body, mat_wall, visible_faces=("nx", "ny", "py"), tex_scale=48.0)
+            m.add_detail_box(x0, cy0, h_body, x1 - 16.0, cy1, h, mat_cap, visible_faces=("ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
+        # Twin East entrance newel posts flush at X=x1 (clear of West Alley curbstones at X=-272..-264!)
+        for ny0, ny1, cy0, cy1 in (
+            (y0 - t - 2.0, y0, y0 - t - 4.0, y0 + 2.0),
+            (y1, y1 + t + 2.0, y1 - 2.0, y1 + t + 4.0),
+        ):
+            m.add_detail_box(x1 - 16.0, ny0, 0.0, x1, ny1, h + 2.0, mat_wall, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
+            m.add_detail_box(x1 - 18.0, cy0, h + 2.0, x1, cy1, h + 8.0, mat_cap, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
+        return
+
+    # open_side == "-y": Close North drop-off inside [y1-t..y1]; flanking walls run [y0..y1-t]
+    side_y0, side_y1 = y0, y1 - t
+    m.add_detail_box(x0 - t, y1 - t, 0.0, x1 + t, y1, h_body, mat_wall, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
+    m.add_detail_box(x0 - t - 2.0, y1 - t, h_body, x1 + t + 2.0, y1, h, mat_cap, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
+    m.add_detail_box(x0, y1 - t, -16.0, x1, y1, 0.0, mat_wall, visible_faces=("ny", "nz"), tex_scale=48.0)
+    newel_ys = (y0 - 17.0, y0 - 1.0)
 
     # West & East flanking parapet walls [x0-t..x0] and [x1..x1+t] along disjoint [side_y0..side_y1]
     for px0, px1 in ((x0 - t, x0), (x1, x1 + t)):
@@ -68,30 +99,34 @@ def build_sector_6_kazamata(m: CoD2MapBuilder):
     """
     m.set_sector(6)
 
-    BRICK  = "mtl_caen_wall_brickred_01"
-    BRICK2 = "dawnville2_wartorn_brick03"
-    ARCH   = "egypt_brick_red_arch1"
+    BRICK  = "budavar_castle_brick"
+    BRICK2 = "budavar_castle_brick"
+    ARCH   = "budavar_castle_brick"
     STONE  = "budavar_soskut_stone"
     ASHLAR = "budavar_palota_ashlar"
-    TRIM   = "mtl_caen_trim_ext_church_01"
-    WOOD   = "duhoc_wood_beam1"
-    IRON   = "duhoc_metal_bunkertrim"
-    ST_IT  = "mtl_caen_stair_run_int_01"
-    ST_IR  = "mtl_caen_stair_rise_int_01"
+    TRIM   = "budavar_trim_limestone"
+    WOOD   = "budavar_dark_oak"
+    IRON   = "budavar_wrought_iron"
+    ST_IT  = "budavar_stair_tread"
+    ST_IR  = "budavar_stair_riser"
 
     # =========================================================================
     # 1. CLEANLY DISJOINT STRUCTURAL KAZAMATA PERIMETER WALLS (contentFlags = 0)
     #    Main Hall Cavity: X[-800..-448], Y[-416..+352], Z[-128..-16]
-    #    North Stairwell Funnel: X[-704..-544], Y[+352..+544]
+    #    North Stairwell Funnel: X[-704..-544], Y[+352..+496]
     #    South Stairwell Funnel: X[-704..-544], Y[-608..-416]
-    #    Mid Cellar Passage:     X[-448..-224], Y[-128..0]
+    #    Mid Cellar Shaft:       X[-448..-280], Y[-120..-8] (hermetically sealed!)
     # =========================================================================
     # West Earth/Brick Perimeter Wall [X=-1024..-800, Y=-608..+544, Z=-128..-16]
     m.add_box(-1024.0, -608.0, -128.0, -800.0, 544.0, -16.0, mat_all=BRICK, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
     # East South Perimeter Wall [X=-448..-224, Y=-608..-128, Z=-128..-16]
-    m.add_box(-448.0, -608.0, -128.0, -224.0, -128.0, -16.0, mat_all=BRICK, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(-448.0, -608.0, -128.0, -224.0, -128.0, -16.0, mat_all=BRICK, mats={"nz": "caulk", "pz": "caulk", "py": "caulk"}, tex_scale=96.0)
     # East North Perimeter Wall [X=-448..-224, Y=0..+544, Z=-128..-16]
-    m.add_box(-448.0, 0.0, -128.0, -224.0, 544.0, -16.0, mat_all=BRICK, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(-448.0, 0.0, -128.0, -224.0, 544.0, -16.0, mat_all=BRICK, mats={"nz": "caulk", "pz": "caulk", "ny": "caulk"}, tex_scale=96.0)
+    # Hermetic Sub-Terrain Sealing Walls for Mid Cellar Stairwell [Z=-128..-16] (Fixes B-1 OOB leak!)
+    m.add_box(-280.0, -120.0, -128.0, -224.0, -8.0, -16.0, mat_all="caulk", mats={"nx": BRICK}, tex_scale=96.0)
+    m.add_box(-448.0, -128.0, -128.0, -280.0, -120.0, -16.0, mat_all="caulk", mats={"nx": BRICK, "py": BRICK}, tex_scale=96.0)
+    m.add_box(-448.0, -8.0, -128.0, -280.0, 0.0, -16.0, mat_all="caulk", mats={"nx": BRICK, "ny": BRICK}, tex_scale=96.0)
     # North End Wall [X=-1024..-224, Y=+544..+608, Z=-128..-16]
     m.add_box(-1024.0, 544.0, -128.0, -224.0, 608.0, -16.0, mat_all=BRICK, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
     # South End Wall [X=-1024..-224, Y=-672..-608, Z=-128..-16]
@@ -185,14 +220,19 @@ def build_sector_6_kazamata(m: CoD2MapBuilder):
     # =========================================================================
     # 5. THREE MICRO-DETAILED 16-STEP CONNECTING STAIRWELLS (8u rise, 2u nosing)
     # =========================================================================
-    # (A) North Stairwell emerging at Matthias Church Plaza [X=-704..-544, Y=+366..+544, Z=-128..0, climbing +Y]
-    m.add_stairs(-704.0, 366.0, -544.0, 544.0, -128.0, 0.0, "+y", ST_IT, ST_IR, BRICK, step_height=8.0, nosing=2.0, caulk_sides=("nx", "px"))
-    _add_stairwell_parapet_frame(m, -704.0, -544.0, 352.0, 544.0, open_side="+y", mat_wall=STONE, mat_cap=TRIM)
+    # (A) North Stairwell emerging at Matthias Church Plaza [X=-704..-544, Y=+352..+496, Z=-128..0, climbing +Y]
+    #     v1.4: ends on the 48u Z=0 landing slab Y[496..544] (no dead-end against the church podium).
+    m.add_stairs(-704.0, 352.0, -544.0, 496.0, -128.0, 0.0, "+y", ST_IT, ST_IR, BRICK, step_height=8.0, nosing=2.0, caulk_sides=("nx", "px"))
+    _add_stairwell_parapet_frame(m, -704.0, -544.0, 352.0, 496.0, open_side="+y", mat_wall=STONE, mat_cap=TRIM)
+    # Solid caulk fill under the North landing slab (no hollow void behind the top step)
+    m.add_box(-704.0, 496.0, -128.0, -544.0, 544.0, -16.0, mat_all="caulk", tex_scale=96.0)
 
-    # (B) Mid Stairwell emerging inside the Tárnok utca Burgher House Cellar [X=-416..-224, Y=-120..-8, Z=-128..0, climbing +Y]
-    m.add_stairs(-416.0, -120.0, -224.0, -8.0, -128.0, 0.0, "+y", "v_wood_step_top01", "v_wood_step_rise01", BRICK, step_height=8.0, nosing=2.0, caulk_sides=("nx", "px"))
-    # Oak Cellar Entry Frame Beam overhead at X=-448..-416, Y=-128..0, Z=-26..-16
-    m.add_detail_box(-448.0, -128.0, -26.0, -416.0, 0.0, -16.0, WOOD, visible_faces=("nx", "px", "nz"), tex_scale=48.0, collide=False)
+    # (B) Mid Stairwell emerging inside the Tárnok utca Burgher House Cellar [X=-432..-280, Y=-120..-8, Z=-128..0, climbing +X]
+    #     v1.4: correct axis (+X, run 152u / rise 128u, clip ramp nz 0.765) ending on the Z=0 alley landing X[-280..-224].
+    m.add_stairs(-432.0, -120.0, -280.0, -8.0, -128.0, 0.0, "+x", ST_IT, ST_IR, BRICK, step_height=8.0, nosing=2.0, caulk_sides=("ny", "py"))
+    _add_stairwell_parapet_frame(m, -432.0, -280.0, -120.0, -8.0, open_side="+x", mat_wall=STONE, mat_cap=TRIM)
+    # Oak Cellar Entry Frame Beam overhead (inside the wall thickness only) X=-448..-432, Y=-128..0, Z=-26..-16
+    m.add_detail_box(-448.0, -128.0, -26.0, -432.0, 0.0, -16.0, WOOD, visible_faces=("px", "nz"), tex_scale=48.0, collide=False)
 
     # (C) South Stairwell emerging at Hunyadi Vízhordó Entrance [X=-704..-544, Y=-608..-430, Z=-128..0, climbing -Y]
     m.add_stairs(-704.0, -608.0, -544.0, -430.0, -128.0, 0.0, "-y", ST_IT, ST_IR, BRICK, step_height=8.0, nosing=2.0, caulk_sides=("nx", "px"))

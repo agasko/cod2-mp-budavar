@@ -766,21 +766,22 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     m.add_detail_box(762.0, 1088.0, 174.0, 774.0, 1096.0, 184.0, STONE, visible_faces=("nx", "px", "py", "nz"), tex_scale=32.0, collide=False)
 
     # Café / Guardroom Props & Ornate Chandelier inside Ground Hall (clear of spawns & stairs!)
-    m.add_wooden_table(878.0, 1264.0, 64.0, half_w=26.0, half_d=18.0)
-    m.add_wooden_chair(878.0, 1234.0, 64.0)
+    m.add_wooden_table(878.0, 1128.0, 64.0, half_w=26.0, half_d=18.0)   # v1.4: moved off the stair top landing
+    m.add_wooden_chair(878.0, 1158.0, 64.0)
     m.add_chandelier_prop(768.0, 1152.0, 192.0, drop=28.0)
     m.add_point_light((768.0, 1160.0, 156.0), (1.0, 0.88, 0.68), 300.0)
 
-    # Interior Stone Staircase climbing to Upper Panoramic Lookout [X=612..828, Y=1248..1308, Z=64..208] (18 steps x 8u = 144u!)
-    m.add_stairs(612.0, 1248.0, 828.0, 1308.0, 64.0, 208.0, "+x", STAIR_TOP, STAIR_RISE, STONE, step_height=8.0, nosing=2.0, caulk_sides=("py",))
+    # Interior Stone Staircase climbing to Upper Panoramic Lookout [X=648..864, Y=1248..1312, Z=64..208] (18 steps x 8u = 144u!)
+    # v1.4: 40u flat landing X[608..648] before the first step; 64u top landing X[864..928].
+    m.add_stairs(648.0, 1248.0, 864.0, 1312.0, 64.0, 208.0, "+x", STAIR_TOP, STAIR_RISE, STONE, step_height=8.0, nosing=2.0, caulk_sides=("py",))
 
     # --- 4C. Upper Tower Floor Slab (Z = 192 .. 208) & Exterior Mid-Tower Lombard Belt Cornice ---
-    # Structural floor slabs framing stairwell cutout [X=608..828, Y=1244..1312]
-    m.add_box(576.0, 1056.0, 192.0, 960.0, 1244.0, 208.0, mat_all=STONE, mats={"pz": FLOOR_EXT, "nz": "mtl_caen_ceiling_01"}, tex_scale=96.0)
-    m.add_box(828.0, 1244.0, 192.0, 960.0, 1344.0, 208.0, mat_all=STONE, mats={"pz": FLOOR_EXT, "nz": "mtl_caen_ceiling_01"}, tex_scale=96.0)
+    # Structural floor slabs framing stairwell cutout [X=648..864, Y=1248..1312]
+    m.add_box(576.0, 1056.0, 192.0, 960.0, 1248.0, 208.0, mat_all=STONE, mats={"pz": FLOOR_EXT, "nz": "mtl_caen_ceiling_01"}, tex_scale=96.0)
+    m.add_box(864.0, 1248.0, 192.0, 960.0, 1344.0, 208.0, mat_all=STONE, mats={"pz": FLOOR_EXT, "nz": "mtl_caen_ceiling_01"}, tex_scale=96.0)
     # Structural collar strips on West & North of stairwell at Z=192..208
-    m.add_box(576.0, 1244.0, 192.0, 608.0, 1344.0, 208.0, mat_all=STONE, mats={"pz": FLOOR_EXT}, tex_scale=96.0)
-    m.add_box(608.0, 1312.0, 192.0, 828.0, 1344.0, 208.0, mat_all=STONE, mats={"pz": FLOOR_EXT}, tex_scale=96.0)
+    m.add_box(576.0, 1248.0, 192.0, 648.0, 1344.0, 208.0, mat_all=STONE, mats={"pz": FLOOR_EXT, "nz": "mtl_caen_ceiling_01"}, tex_scale=96.0)
+    m.add_box(648.0, 1312.0, 192.0, 864.0, 1344.0, 208.0, mat_all=STONE, mats={"pz": FLOOR_EXT}, tex_scale=96.0)
 
     # Exterior 6u-Proud Molded Lombard Belt Cornice wrapping the Main Tower at Z=192..208!
     # West belt [X=570..576, Y=1050..1350], North belt [X=576..966, Y=1344..1350], East belt [X=960..966, Y=1056..1344], South-West belt [X=570..792, Y=1050..1056]
@@ -796,7 +797,13 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
 
     # --- 4D. Upper Panoramic Lookout Gallery (Z = 208 .. 348) & 12-Sided Conical Stone Spire (Z = 348 .. 584) ---
     # Stairwell Safety Balustrade on 2nd Floor [X=608..824, Y=1234..1244, Z=208..246]
-    _add_pierced_balustrade_x(m, 608.0, 820.0, 1238.0, 208.0, height=38.0, half_thick=6.0)
+    _add_pierced_balustrade_x(m, 644.0, 860.0, 1242.0, 208.0, height=38.0, half_thick=6.0)
+    m.add_box(648.0, 1236.0, 208.0, 864.0, 1248.0, 256.0, mat_all="clip_player", render=False, detail=True)
+    # v1.4 anti-escape: invisible player clips on top of outer merlons/parapets & curtain walls
+    m.add_box(936.0, 544.0, 250.0, 960.0, 1344.0, 328.0, mat_all="clip_player", render=False, detail=True)
+    m.add_box(576.0, 1320.0, 250.0, 936.0, 1344.0, 328.0, mat_all="clip_player", render=False, detail=True)
+    m.add_box(576.0, 1312.0, 112.0, 960.0, 1344.0, 172.0, mat_all="clip_player", render=False, detail=True)   # tower N windows
+    m.add_box(-284.0, 1308.0, 106.0, 576.0, 1344.0, 240.0, mat_all="clip_player", render=False, detail=True)  # curtain embrasures + top
 
     # Perimeter 42u Crouch-Cover Stone Parapets around Upper Lookout Gallery [Z=208..250]:
     # Note: Leave South-East opening [X=816..936, Y=1056] open so players walk straight onto the Upper Cloister Promenade!
@@ -977,6 +984,8 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     # Overhanging 2-Tier Pedestal Cornice [Z=136..148]
     m.add_detail_box(158.0, 818.0, 136.0, 282.0, 958.0, 142.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0)
     m.add_detail_box(154.0, 814.0, 142.0, 286.0, 962.0, 148.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
+    # v1.4 anti-exploit: invisible player clip hull around the upper statue tiers (no camping on the horse)
+    m.add_box(154.0, 814.0, 110.0, 286.0, 962.0, 296.0, mat_all="clip_player", render=False, detail=True)
 
     # Tier 3: Upper Sculpted Limestone Plinth [X=180..260, Y=836..940, Z=148..194] + Bronze Base Cap [Z=194..200]
     m.add_detail_box(180.0, 836.0, 148.0, 260.0, 940.0, 194.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)

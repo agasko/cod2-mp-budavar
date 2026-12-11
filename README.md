@@ -2,6 +2,10 @@
 
 Ez az archívum tartalmazza a **`mp_budavar` („Budai Vár & Halászbástya, 1943–45”)** Call of Duty 2 (Patch 1.3) többjátékos pálya **teljes forráskódját, specifikációit, internetes/archív mintaképeit, 41 egyedi relief-baked `DXT5 IWi v5` textúráját és bináris `phong_replace` materialját, gyári CoD2 1.3 referencia-adatbázisait, visszafejtett C++ engine validátorát, szerkeszthető `iwmap 4` `.map` forrását, közvetlenül játszható `.iwd` csomagját és az interaktív 3D WebGL előnézetét**.
 
+
+> **v1.4 (2026-12-11):** 14/14 lépcső `solid_under` + `clip_player` rámpával (nem lehet alá bújni / kilépni), új anti-escape clip-ek (Halászbástya, Rampart, Mátyás-ablakok, Kazamata), `phong_blend` alfás körpanoráma égbe olvadó DXT5 átmenettel és légköri párával, Szektor 0 újraírva 530 sütött-lightmapes 3D SmoothMesh-sel (domborzat, kupolák, háztömbök), `R=4450` 64-szegmenses horizontgyűrű.
+> Friss metrikák: IWD 5.73 MB / 88 fájl, 590 surface, 112 481 vertex, 72 868 tri (100% CW), 45 material, 3 lightmap lap, 5 373 brush, 0 Z-fight, Stairs 14/14, ORACLE PASS, QA 100% PASS.
+
 ---
 
 ## 1. Felhasználói Specifikáció & Megvalósított Követelmények

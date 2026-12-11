@@ -191,11 +191,11 @@ def encode_dxt5_level(img_rgba: Image.Image) -> bytes:
     c1_rgb_f = np.where(swap[:, None], c0_rgb, c1_rgb)
 
     equal = (c0_565_f == c1_565_f)
-    # Ensure 4-color mode (c0 > c1) unless pure black
-    bump_up = equal & (c0_565_f < 0xFFFF)
-    bump_dn = equal & (c0_565_f == 0xFFFF)
-    c0_565_f = np.where(bump_up, c0_565_f + 1, c0_565_f)
+    # Ensure 4-color mode (c0 > c1) without shifting c0 (selected by idx_c=0) unless pure black
+    bump_dn = equal & (c1_565_f > 0)
+    bump_up = equal & (c1_565_f == 0)
     c1_565_f = np.where(bump_dn, c1_565_f - 1, c1_565_f)
+    c0_565_f = np.where(bump_up, c0_565_f + 1, c0_565_f)
 
     pal_c = np.zeros((n_blocks, 4, 3), dtype=np.float32)
     pal_c[:, 0, :] = c0_rgb_f
@@ -225,11 +225,55 @@ def encode_dxt5_level(img_rgba: Image.Image) -> bytes:
     return out.tobytes()
 
 
+HORIZON_MIST_RGB = (198.0, 218.0, 238.0)
+
+
+def _resize_rgba_alpha_weighted(
+    img_rgba: Image.Image,
+    size: tuple[int, int],
+    mist_rgb: tuple[float, float, float] = HORIZON_MIST_RGB,
+) -> Image.Image:
+    """Resizes an RGBA image weighting RGB by (alpha + 1e-3) and filling alpha==0 with clean mist RGB."""
+    tw, th = size
+    arr = np.asarray(img_rgba.convert("RGBA"), dtype=np.float32)
+    mist = np.array(mist_rgb, dtype=np.float32)[None, None, :]
+    a = arr[:, :, 3:4]
+    rgb_clean = np.where(a <= 0.0, mist, arr[:, :, :3])
+    if (img_rgba.size[0], img_rgba.size[1]) == (tw, th):
+        out = np.concatenate([np.clip(np.round(rgb_clean), 0, 255), np.clip(np.round(a), 0, 255)], axis=2).astype(np.uint8)
+        return Image.fromarray(out, "RGBA")
+
+    w_a = a + 1e-3
+    premul = rgb_clean * w_a
+    # Downsample each float channel cleanly via PIL float32 ("F") resize
+    num_chs = []
+    for c in range(3):
+        ch_im = Image.fromarray(premul[:, :, c], mode="F").resize((tw, th), Image.Resampling.BILINEAR)
+        num_chs.append(np.asarray(ch_im, dtype=np.float32))
+    w_im = Image.fromarray(w_a[:, :, 0], mode="F").resize((tw, th), Image.Resampling.BILINEAR)
+    a_im = Image.fromarray(a[:, :, 0], mode="F").resize((tw, th), Image.Resampling.BILINEAR)
+    w_ds = np.maximum(np.asarray(w_im, dtype=np.float32), 1e-3)[:, :, None]
+    a_ds = np.clip(np.round(np.asarray(a_im, dtype=np.float32)), 0.0, 255.0)[:, :, None]
+    rgb_ds = np.stack(num_chs, axis=2) / w_ds
+    rgb_ds = np.where(a_ds <= 0.0, mist, np.clip(np.round(rgb_ds), 0.0, 255.0))
+    out = np.concatenate([rgb_ds, a_ds], axis=2).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
 def write_iwi_v5(img: Image.Image, out_path: str, mipmapped: bool = True, clamp: bool = False):
-    """Writes an exact CoD2 IWi v5 (DXT5, format=13) binary file and verifies decode via PIL."""
+    """Writes an exact CoD2 IWi v5 (DXT5, format=13) binary file with alpha-weighted mipmaps and verifies decode via PIL."""
     img_rgba = img.convert("RGBA")
     w, h = img_rgba.size
     assert (w & (w - 1)) == 0 and (h & (h - 1)) == 0, f"Power of 2 required: {w}x{h}"
+
+    arr0 = np.asarray(img_rgba, dtype=np.uint8)
+    has_alpha = bool(arr0[:, :, 3].min() < 255)
+    mist = np.array(HORIZON_MIST_RGB, dtype=np.float32)[None, None, :]
+
+    if has_alpha:
+        cur_f = arr0.astype(np.float32)
+        cur_f[:, :, :3] = np.where((cur_f[:, :, 3:4] == 0.0), mist, cur_f[:, :, :3])
+        img_rgba = Image.fromarray(np.clip(np.round(cur_f), 0, 255).astype(np.uint8), "RGBA")
 
     if not mipmapped:
         flags = 2 | (1 if clamp else 0)
@@ -248,9 +292,24 @@ def write_iwi_v5(img: Image.Image, out_path: str, mipmapped: bool = True, clamp:
             levels.append((cw, ch, encode_dxt5_level(cur)))
             if cw == 1 and ch == 1:
                 break
-            cw = max(1, cw // 2)
-            ch = max(1, ch // 2)
-            cur = img_rgba.resize((cw, ch), Image.Resampling.LANCZOS)
+            nw = max(1, cw // 2)
+            nh = max(1, ch // 2)
+            if has_alpha:
+                # Premultiplied (alpha + 1e-3)-weighted 2x downsample preventing dark sky silhouette bleed
+                sx = cw // nw
+                sy = ch // nh
+                blk = cur_f.reshape(nh, sy, nw, sx, 4)
+                a_blk = blk[:, :, :, :, 3]
+                rgb_blk = blk[:, :, :, :, :3]
+                w_blk = a_blk + 1e-3
+                rgb_next = np.sum(rgb_blk * w_blk[..., None], axis=(1, 3)) / np.sum(w_blk, axis=(1, 3))[..., None]
+                a_next = np.clip(np.round(np.mean(a_blk, axis=(1, 3))), 0.0, 255.0)
+                rgb_next = np.where((a_next == 0.0)[..., None], mist, np.clip(rgb_next, 0.0, 255.0))
+                cur_f = np.concatenate([rgb_next, a_next[..., None]], axis=2)
+                cur = Image.fromarray(np.clip(np.round(cur_f), 0, 255).astype(np.uint8), "RGBA")
+            else:
+                cur = img_rgba.resize((nw, nh), Image.Resampling.LANCZOS)
+            cw, ch = nw, nh
 
         # Stored on disk from SMALLEST to LARGEST
         rev_levels = list(reversed(levels))
@@ -295,11 +354,11 @@ def write_cod2_material(
     cull_none: bool = False,
 ):
     """
-    Writes an exact CoD2 1.3 binary material file matching converter.exe output:
-    - 'world_opaque': phong_replace (verified against mtl_zpam_birthday_poster)
-    - 'world_blend':  phong_blend   (verified against a_training_target)
-    - '2d':           2d            (verified against radar_mp_burgundy)
-    - samplerState:   0x30 (clamp U|V, default filter) when clamp=True else 0x00
+    Writes an exact CoD2 1.3 binary material file matching retail converter.exe output:
+    - 'world' / 'world_opaque': phong_replace (verified 1:1 against mtl_zpam_birthday_poster, 190 B)
+    - 'world_blend':            phong_blend   (verified 1:1 against a_training_target, 178 B)
+    - '2d':                     2d            (verified 1:1 against radar_mp_burgundy, 128 B)
+    - samplerState:             0x30 (clamp U|V, default filter) when clamp=True else 0x00
     """
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, mat_name)
@@ -318,17 +377,16 @@ def write_cod2_material(
         cmap_ofs = img_ofs + len(img_b)
 
         hdr = struct.pack(
-            "<ii hh bbbb i bb h i hh iii II hh iii",
+            "<ii hh bbbb i BBH I hh iii II hh iii",
             name_ofs, img_ofs,
             0, 0,
             0, 27, 1, 1,
             0,
-            0, 0,
-            32,
+            0, 0, 32,
             0,
             tex_scale[0], tex_scale[1],
             0, surface_flags, contents,
-            672303461, 4,
+            0x28128965, 0x00000004,
             1, 0,
             tech_ofs, tex_ofs, tech_ofs,
         )
@@ -351,22 +409,33 @@ def write_cod2_material(
         nmap_ofs = cmap_ofs + len(cmap_b)
         ident_ofs = nmap_ofs + len(nmap_b)
 
-        sort_key = 28 if is_blend else 3
-        state0, state1 = (672303461, 4) if is_blend else (672303122, 5)
+        if is_blend:
+            # Retail-verified phong_blend (a_training_target):
+            # +0x0c=(3,28,1,1), +0x14=(0,2,32), +0x18=4, +0x2c=(0x28128965, 0x00000004)
+            sort_key = 28
+            b14_0, b14_1, h16_tool = 0, 2, 32
+            u18_flags = 4
+            state0, state1 = 0x28128965, 0x00000004
+        else:
+            # Retail-verified phong_replace (mtl_zpam_birthday_poster):
+            # +0x0c=(3,3,1,1), +0x14=(0,0,16), +0x18=0, +0x2c=(0x28128812, 0x00000005)
+            sort_key = 3
+            b14_0, b14_1, h16_tool = 0, 0, 16
+            u18_flags = 0
+            state0, state1 = 0x28128812, 0x00000005
+
         if cull_none:
             # mtlCullFace mask 0xC000: 0x4000 = None (two-sided hanging cloth banners), 0x8000 = Back
             state0 = (state0 & ~0xC000) | 0x4000
-        tool_flags = 32 if is_blend else 16
 
         hdr = struct.pack(
-            "<ii hh bbbb i bb h i hh iii II hh iii",
+            "<ii hh bbbb i BBH I hh iii II hh iii",
             name_ofs, img_ofs,
             0, 0,
             3, sort_key, 1, 1,
             0,
-            0, 8,
-            tool_flags,
-            0,
+            b14_0, b14_1, h16_tool,
+            u18_flags,
             tex_scale[0], tex_scale[1],
             0, surface_flags, contents,
             state0, state1,
@@ -595,55 +664,675 @@ def find_artifact_img(prefix: str) -> str:
 
 
 # =============================================================================
-# SEAMLESS SKY-FADED 360° BUDAPEST HORIZON VISTA RING GENERATOR
+# UNIFIED 360° EYE-LEVEL (0° PITCH, 1:1 ASPECT) PAINTERLY COD2 HORIZON PANORAMA
 # =============================================================================
+def _periodic_1d_fbm(
+    n: int,
+    seed: int,
+    freqs: tuple[int, ...] = (4, 8, 16, 32, 64, 128),
+    weights: tuple[float, ...] = (0.36, 0.26, 0.18, 0.11, 0.06, 0.03),
+    ridged: bool = False,
+) -> np.ndarray:
+    """100% periodic 1D multi-octave fBm (or ridged multifractal) over n angular samples in [0, 1]."""
+    rng = np.random.default_rng(seed)
+    xx = np.arange(n, dtype=np.float32)
+    acc = np.zeros(n, dtype=np.float32)
+    w_sum = 0.0
+    for freq, wt in zip(freqs, weights):
+        g = max(2, int(freq))
+        ctrl = rng.uniform(0.0, 1.0, g).astype(np.float32)
+        fx = (xx / n) * g
+        i0 = np.floor(fx).astype(np.int32) % g
+        i1 = (i0 + 1) % g
+        t = fx - np.floor(fx)
+        t = t * t * (3.0 - 2.0 * t)
+        val = ctrl[i0] * (1.0 - t) + ctrl[i1] * t
+        if ridged:
+            val = 1.0 - np.abs(2.0 * val - 1.0)
+            val = val * val
+        acc += wt * val
+        w_sum += wt
+    return np.clip(acc / max(1e-6, w_sum), 0.0, 1.0)
+
+
+def _periodic_fbm_aniso(
+    h: int,
+    w: int,
+    seed: int,
+    specs: tuple[tuple[int, int, float], ...],
+    ridged: bool = False,
+) -> np.ndarray:
+    """Fast 2D periodic multi-octave fBm with explicit (gw_theta, gh_z, weight) anisotropic octaves."""
+    rng = np.random.default_rng(seed)
+    acc = np.zeros((h, w), dtype=np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    w_sum = 0.0
+    for gw_in, gh_in, wt in specs:
+        gw = max(2, min(w, int(gw_in)))
+        gh = max(2, min(h, int(gh_in)))
+        grid = rng.uniform(0.0, 1.0, (gh, gw)).astype(np.float32)
+        fx = (xx / w) * gw
+        fy = (yy / h) * gh
+        ix0 = np.floor(fx).astype(np.int32) % gw
+        iy0 = np.floor(fy).astype(np.int32) % gh
+        ix1 = (ix0 + 1) % gw
+        iy1 = (iy0 + 1) % gh
+        tx = fx - np.floor(fx)
+        ty = fy - np.floor(fy)
+        tx = tx * tx * (3.0 - 2.0 * tx)
+        ty = ty * ty * (3.0 - 2.0 * ty)
+        val = (
+            (grid[iy0, ix0] * (1.0 - tx) + grid[iy0, ix1] * tx) * (1.0 - ty)
+            + (grid[iy1, ix0] * (1.0 - tx) + grid[iy1, ix1] * tx) * ty
+        )
+        if ridged:
+            val = 1.0 - np.abs(2.0 * val - 1.0)
+        acc += wt * val
+        w_sum += wt
+    return np.clip(acc / max(1e-6, w_sum), 0.0, 1.0)
+
+
+def _ang_diff_deg(th: np.ndarray, center_deg: float) -> np.ndarray:
+    """Signed shortest angular difference in [-180, +180) degrees (strictly periodic mod 360)."""
+    return ((th - center_deg + 180.0) % 360.0) - 180.0
+
+
+def _ang_window(th: np.ndarray, center_deg: float, half_flat_deg: float, feather_deg: float) -> np.ndarray:
+    """Smooth raised-cosine angular window on the 360° circle."""
+    d = np.abs(_ang_diff_deg(th, center_deg))
+    t = np.clip((d - half_flat_deg) / max(1e-4, feather_deg), 0.0, 1.0)
+    return 0.5 * (1.0 + np.cos(np.pi * t))
+
+
+def _ang_gauss(th: np.ndarray, center_deg: float, sigma_deg: float) -> np.ndarray:
+    d = _ang_diff_deg(th, center_deg)
+    return np.exp(-0.5 * (d / max(1e-4, sigma_deg)) ** 2)
+
+
+def composite_vista_over_sky_toujane(img_rgba: Image.Image, panel_name: str) -> Image.Image:
+    """Composites an RGBA horizon slice cleanly over the sunny sky_toujane lower-sky gradient for .jpg preview."""
+    arr = np.asarray(img_rgba.convert("RGBA"), dtype=np.float32)
+    h, w, _ = arr.shape
+    panel_starts = {
+        "budavar_vista_east":   45.0,
+        "budavar_vista_south": -45.0,
+        "budavar_vista_west": -135.0,
+        "budavar_vista_north": -225.0,
+    }
+    th0 = panel_starts.get(panel_name, 45.0)
+    th_deg = th0 - 90.0 * (np.arange(w, dtype=np.float32) / max(1, w - 1))
+    # Subtle warm solar azimuth brightening toward 118° ESE (polar -28°)
+    sun_glow = np.exp(-0.5 * (_ang_diff_deg(th_deg, -28.0) / 52.0) ** 2)[None, :, None]
+
+    yy = np.arange(h, dtype=np.float32)[:, None, None]
+    # Vertical lower-sky gradient from sunny cerulean top (y=0) to warm horizon mist (198,218,238) at horizon (y~320)
+    t_v = np.clip(yy / (315.0 * h / 512.0), 0.0, 1.0) ** 0.76
+    sky_top = np.array([142.0, 182.0, 230.0], dtype=np.float32)[None, None, :]
+    sky_hor = np.array(HORIZON_MIST_RGB, dtype=np.float32)[None, None, :]
+    sky_bg = (1.0 - t_v) * sky_top + t_v * sky_hor
+    sky_bg = sky_bg + sun_glow * (1.0 - 0.45 * t_v) * np.array([14.0, 12.0, 6.0], dtype=np.float32)[None, None, :]
+
+    a_norm = arr[:, :, 3:4] / 255.0
+    comp = a_norm * arr[:, :, :3] + (1.0 - a_norm) * sky_bg
+    return Image.fromarray(np.clip(np.round(comp), 0, 255).astype(np.uint8), "RGB")
+
+
 def build_seamless_horizon_vistas() -> dict[str, Image.Image]:
     """
-    Loads East, South, West, North vistas in clockwise compass rotation,
-    cross-blends touching 96px left/right edges cyclically around the full 360° ring,
-    applies subtle aerial haze, and smoothly dissolves the top 28% into sunny sky_toujane blue.
+    Synthesizes a single continuous periodic 4096x512 RGBA eye-level (0° pitch, 1:1 world aspect)
+    1943 Budapest CoD2 painterly horizon panorama covering θ ∈ [+45° .. -315°] clockwise
+    (R = 4450u, Z_world ∈ [-440 .. +760], 1200u height -> 1 px ≈ 6.83u × 2.34u),
+    and slices it into 4 × 1024x512 clamped panels with exact boundary column identity (0.000 px seam).
     """
-    order = [
-        ("budavar_vista_east",  "vista_east_clean_pest"),
-        ("budavar_vista_south", "vista_south_clean_gellert"),
-        ("budavar_vista_west",  "vista_west_budahills_sunny"),
-        ("budavar_vista_north", "vista_north_margit_sunny"),
+    W, H = 4096, 512
+    x_idx = np.arange(W, dtype=np.float32)
+    y_idx = np.arange(H, dtype=np.float32)
+
+    # Polar angle θ: +45° (NE) -> 0° (E, Pest) -> -90° (S) -> -180° (W, Buda Hills) -> -270°/+90° (N) -> -315°/+45°
+    th_deg = 45.0 - 360.0 * (x_idx / W)
+    th_rad = np.deg2rad(th_deg)
+
+    # World Z elevation mapped linearly onto [760 .. -440] (1200u total height)
+    z_col = 760.0 - (y_idx / (H - 1.0)) * 1200.0
+    Z = z_col[:, None]          # (512, 1)
+
+    # Sun direction in 3D world space: compass azimuth 118° ESE => polar θ_sun = -28°, elevation 46°
+    th_sun_rad = np.deg2rad(-28.0)
+    el_sun_rad = np.deg2rad(46.0)
+    L_sun = (
+        float(np.cos(el_sun_rad) * np.cos(th_sun_rad)),
+        float(np.cos(el_sun_rad) * np.sin(th_sun_rad)),
+        float(np.sin(el_sun_rad)),
+    )
+    sun_az_warmth = (0.5 + 0.5 * np.cos(th_rad - th_sun_rad))[None, :]  # (1, 4096)
+
+    MIST_LOWER = np.array([196.0, 216.0, 236.0], dtype=np.float32)
+    MIST_CREST = np.array(HORIZON_MIST_RGB, dtype=np.float32)  # (198, 218, 238)
+
+    # -------------------------------------------------------------------------
+    # 1. PERIODIC MULTI-OCTAVE 1D RIDGE PROFILES & 2D PAINTERLY RELIEF FIELDS
+    # -------------------------------------------------------------------------
+    n1_far_smooth = _periodic_1d_fbm(W, seed=501, freqs=(6, 12, 24, 48), weights=(0.45, 0.30, 0.16, 0.09), ridged=False)
+    n1_far_ridge  = _periodic_1d_fbm(W, seed=502, freqs=(10, 22, 44, 88, 176), weights=(0.38, 0.28, 0.18, 0.10, 0.06), ridged=True)
+    n1_mid_ridge  = _periodic_1d_fbm(W, seed=503, freqs=(9, 18, 36, 72, 144, 288), weights=(0.34, 0.26, 0.18, 0.12, 0.06, 0.04), ridged=True)
+    n1_mid_smooth = _periodic_1d_fbm(W, seed=504, freqs=(5, 11, 23, 46), weights=(0.44, 0.30, 0.16, 0.10), ridged=False)
+    n1_fg_ridge   = _periodic_1d_fbm(W, seed=505, freqs=(12, 24, 48, 96, 192), weights=(0.35, 0.27, 0.18, 0.12, 0.08), ridged=True)
+    n1_treetops   = _periodic_1d_fbm(W, seed=506, freqs=(128, 256, 512, 1024), weights=(0.35, 0.30, 0.20, 0.15), ridged=False)
+
+    # Anisotropic 2D terrain relief, forest canopy clumps, and limestone strata (world-aspect tuned: 1px = 6.83u x 2.34u)
+    f2_mtn_macro  = _periodic_fbm_aniso(H, W, seed=510, specs=((32, 10, 0.42), (64, 20, 0.30), (128, 40, 0.18), (256, 80, 0.10)), ridged=True)
+    f2_canopy     = _periodic_fbm_aniso(H, W, seed=511, specs=((128, 36, 0.34), (256, 72, 0.28), (512, 144, 0.22), (1024, 256, 0.16)), ridged=False)
+    f2_pine_spire = _periodic_fbm_aniso(H, W, seed=512, specs=((384, 48, 0.45), (768, 96, 0.35), (1536, 160, 0.20)), ridged=False)
+    f2_clearings  = _periodic_fbm_aniso(H, W, seed=513, specs=((48, 16, 0.50), (96, 32, 0.32), (192, 64, 0.18)), ridged=False)
+    f2_strata     = _periodic_fbm_aniso(H, W, seed=514, specs=((64, 128, 0.45), (128, 220, 0.35), (256, 320, 0.20)), ridged=False)
+
+    def compute_directional_sun(relief_u: np.ndarray, slope_tilt_z: float = 0.38) -> np.ndarray:
+        """Computes exact 3D world-space N·L directional sunlight from 118° ESE on the cylindrical backdrop."""
+        dh_dx = 0.5 * (np.roll(relief_u, -1, axis=1) - np.roll(relief_u, 1, axis=1)) / 6.826
+        dh_dy = 0.5 * (np.roll(relief_u, -1, axis=0) - np.roll(relief_u, 1, axis=0)) / 2.348
+        cos_t = np.cos(th_rad)[None, :]
+        sin_t = np.sin(th_rad)[None, :]
+        # Inward base normal (-cos θ, -sin θ, tilt) perturbed by tangential & vertical height gradients
+        nx = -cos_t - dh_dx * sin_t
+        ny = -sin_t + dh_dx * cos_t
+        nz = slope_tilt_z + dh_dy
+        inv_len = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+        ndotl = (nx * L_sun[0] + ny * L_sun[1] + nz * L_sun[2]) * inv_len
+        return np.clip(ndotl, 0.0, 1.0)
+
+    ndotl_far = compute_directional_sun(95.0 * f2_mtn_macro + 28.0 * f2_canopy, slope_tilt_z=0.44)
+    ndotl_mid = compute_directional_sun(115.0 * f2_mtn_macro + 42.0 * f2_canopy + 22.0 * f2_strata, slope_tilt_z=0.38)
+    ndotl_fg  = compute_directional_sun(85.0 * f2_mtn_macro + 55.0 * f2_canopy + 26.0 * f2_pine_spire, slope_tilt_z=0.34)
+
+    # -------------------------------------------------------------------------
+    # 2. CONTINUOUS 360° MOUNTAIN & HILL CREST PROFILES (Z_world units)
+    # -------------------------------------------------------------------------
+    # A) Far Outer Horizon Crest Z_far(θ):
+    #    - East (+45°..-45°): Soft rolling Gödöllő Hills (Z = +58 .. +152)
+    #    - SSE (-48°..-68°): Low hazy river-plain horizon swell (Z = +56 .. +72) behind Danube bend
+    #    - South (-68°..-135°): Tétényi-fennsík & Budaörs distant crest (Z = +110 .. +235)
+    #    - West (-135°..-225°): Towering misty-blue Pilis & Nagy-Kopasz Range 3 (Z = +235 .. +486)
+    #    - North (-225°..-285° / +135°..+75°): Pilis / Nagy-Kevély & Kis-Kevély (Z = +210 .. +338)
+    #    - NNE (+75°..+45°): Börzsöny & Naszály across the Óbuda Danube bend (Z = +92 .. +232)
+    z_godollo = (
+        60.0
+        + 56.0 * _ang_window(th_deg, 4.0, 18.0, 26.0)
+        + 22.0 * _ang_gauss(th_deg, 17.0, 10.0)
+        + 16.0 * _ang_gauss(th_deg, -16.0, 11.0)
+        + 24.0 * (n1_far_smooth - 0.45)
+        + 10.0 * (n1_far_ridge - 0.5)
+    )
+    z_south_far = (
+        58.0
+        + 84.0 * _ang_window(th_deg, -104.0, 18.0, 22.0)
+        + 68.0 * _ang_window(th_deg, -124.0, 10.0, 18.0)
+        + 26.0 * (n1_far_ridge - 0.4) * _ang_window(th_deg, -110.0, 24.0, 18.0)
+    )
+    z_pilis_far = (
+        60.0
+        + 285.0 * _ang_window(th_deg, -184.0, 32.0, 38.0)
+        + 92.0  * _ang_gauss(th_deg, -173.0, 11.5)   # Nagy-Kopasz summit (~+475..+488)
+        + 76.0  * _ang_gauss(th_deg, -203.0, 10.5)   # Nagy-Szénás / Kutya-hegy (~+455)
+        + 42.0  * _ang_gauss(th_deg, -151.0, 9.5)    # Budakeszi / János-hegy backdrop shoulder
+        - 38.0  * _ang_gauss(th_deg, -188.5, 6.0)    # Natural Pilis saddle pass
+        + (64.0 * (n1_far_ridge - 0.35) + 26.0 * (n1_far_smooth - 0.5)) * _ang_window(th_deg, -186.0, 42.0, 34.0)
+    )
+    z_north_far = (
+        60.0
+        + 196.0 * _ang_window(th_deg, -250.0, 16.0, 24.0)  # Nagy-Kevély & Ezüst-Kevély (+110°)
+        + 48.0  * _ang_gauss(th_deg, -258.0, 8.5)          # Kevély sharp asymmetric peak (~+335)
+        + 126.0 * _ang_gauss(th_deg, 67.5, 9.5)            # Distant Börzsöny behind Danube Bend (~+225)
+        + 98.0  * _ang_gauss(th_deg, 51.5, 7.5)            # Naszály massif above Vác (~+188)
+        + 36.0  * (n1_far_ridge - 0.4) * _ang_window(th_deg, -268.0, 36.0, 26.0)
+    )
+    Z_far = np.clip(np.maximum.reduce([z_godollo, z_south_far, z_pilis_far, z_north_far]), 54.0, 488.0)
+
+    # B) Midground Range 2 Crest Z_mid(θ):
+    #    - South (-67°..-136°): Sunlit Tétényi-fennsík & Budaörs barren dolomite crags (Z = +65 .. +234)
+    #    - West (-136°..-225°): Slate-green Hárs-hegy / Hűvösvölgy / Széchenyi-hegy (Z = +215 .. +348, below Pilis!)
+    #    - North (-225°..-286° / +135°..+74°): Hármashatár-hegy & Mátyás-hegy sloping down to Óbuda Danube bend!
+    w_mid_active = _ang_window(th_deg, -176.0, 88.0, 24.0)  # active across [-64° .. -288°] (+72°)
+    z_mid_raw = (
+        -120.0
+        + 238.0 * _ang_window(th_deg, -94.0, 14.0, 18.0)    # Tétényi-fennsík rolling limestone plateau (~+145)
+        + 108.0 * _ang_window(th_deg, -121.0, 12.0, 15.0)   # Budaörsi-kopárok / Odvas-hegy crags (~+215..+234)
+        + 382.0 * _ang_window(th_deg, -182.0, 34.0, 26.0)   # West Midground Buda Hills (~+265..+345)
+        - 58.0  * _ang_gauss(th_deg, -165.0, 6.5)           # Hűvösvölgy / Zugliget saddle revealing Far Pilis!
+        - 52.0  * _ang_gauss(th_deg, -201.0, 6.5)           # Solymár valley saddle revealing Far Nagy-Szénás!
+        + 365.0 * _ang_window(th_deg, -248.0, 16.0, 20.0)   # Hármashatár-hegy massif (~+275..+315)
+        + 42.0  * _ang_gauss(th_deg, -243.0, 7.5)           # Hármashatár summit dome
+        + 54.0  * (n1_mid_ridge - 0.42)
+        + 24.0  * (n1_mid_smooth - 0.5)
+        + 5.5   * (n1_treetops - 0.5)
+    )
+    # Keep West/NW midground cleanly below Z_far except in Budaörs/Tétény where midground crags form the dramatic rim
+    budaors_rim_w = _ang_window(th_deg, -104.0, 24.0, 14.0)
+    z_mid_cap = budaors_rim_w * (Z_far + 6.0) + (1.0 - budaors_rim_w) * (Z_far - 42.0)
+    Z_mid = np.where(w_mid_active > 0.01, -450.0 + w_mid_active * (np.minimum(z_mid_raw, z_mid_cap) + 450.0), -500.0)
+
+    # C) Foreground Foothill Range 1 Crest Z_fg(θ):
+    #    - Olive-pine forested Buda foothills (-116° .. -276°) with sunlit meadow clearings & pine treetop crest
+    w_fg_active = _ang_window(th_deg, -195.0, 58.0, 24.0)  # active across [-113° .. -277°] (+83°)
+    z_fg_raw = (
+        -80.0
+        + 246.0 * _ang_window(th_deg, -192.0, 46.0, 24.0)
+        + 36.0  * _ang_gauss(th_deg, -156.0, 9.0)
+        + 38.0  * _ang_gauss(th_deg, -218.0, 10.0)
+        - 36.0  * _ang_gauss(th_deg, -184.0, 7.5)
+        + 42.0  * (n1_fg_ridge - 0.45)
+        + 9.5   * (n1_treetops - 0.5)
+    )
+    Z_fg = np.where(w_fg_active > 0.01, -450.0 + w_fg_active * (np.minimum(z_fg_raw, Z_mid - 48.0) + 450.0), -500.0)
+
+    # Overall continuous 360° topmost opaque skyline silhouette Z_skyline(θ)
+    Z_skyline = np.maximum.reduce([Z_far, Z_mid, Z_fg])
+
+    # -------------------------------------------------------------------------
+    # 3. RENDER LAYER A: FAR BACKGROUND HILLS (Gödöllő, Pilis Range 3, Kevélyek, Börzsöny, Naszály)
+    # -------------------------------------------------------------------------
+    canvas = np.broadcast_to(MIST_CREST[None, None, :], (H, W, 3)).copy()
+
+    # Vertical depth below far crest (0 at crest -> 1 deep down)
+    d_far = np.clip((Z_far[None, :] - Z) / 260.0, 0.0, 1.0)
+    # East Gödöllő & North Börzsöny/Naszály have slightly warmer lavender-blue atmospheric tint; West Pilis has deep slate-cerulean
+    east_lav_w = np.maximum(_ang_window(th_deg, 5.0, 38.0, 24.0), _ang_window(th_deg, 62.0, 16.0, 16.0))[None, :]
+
+    far_shd_west = np.array([134.0, 158.0, 192.0], dtype=np.float32)[None, None, :]
+    far_sun_west = np.array([166.0, 188.0, 214.0], dtype=np.float32)[None, None, :]
+    far_shd_east = np.array([150.0, 168.0, 198.0], dtype=np.float32)[None, None, :]
+    far_sun_east = np.array([178.0, 194.0, 218.0], dtype=np.float32)[None, None, :]
+
+    far_shd = (1.0 - east_lav_w[:, :, None]) * far_shd_west + east_lav_w[:, :, None] * far_shd_east
+    far_sun = (1.0 - east_lav_w[:, :, None]) * far_sun_west + east_lav_w[:, :, None] * far_sun_east
+
+    s_far = np.clip(0.25 + 0.85 * ndotl_far + 0.12 * (f2_canopy - 0.5), 0.0, 1.0)[:, :, None]
+    rgb_far = (1.0 - s_far) * far_shd + s_far * far_sun
+    # Atmospheric haze thickens near the distant skyline crest and in valley bases
+    haze_far = np.clip(0.26 + 0.34 * (1.0 - d_far) ** 1.5 + 0.16 * east_lav_w + 0.08 * sun_az_warmth, 0.0, 0.82)[:, :, None]
+    rgb_far = (1.0 - haze_far) * rgb_far + haze_far * MIST_LOWER[None, None, :]
+    canvas = rgb_far
+
+    # -------------------------------------------------------------------------
+    # 4. RENDER LAYER B: MIDGROUND RANGE 2 (Tétény/Budaörs Dolomite Crags, West Slate-Green, Hármashatár-hegy)
+    # -------------------------------------------------------------------------
+    # Soft valley mist pocket sitting right above Z_mid to separate Range 2 from Far Range 3!
+    valley_mist_mid = np.exp(-np.maximum(0.0, Z - Z_mid[None, :]) / 32.0) * (Z_mid[None, :] > -350.0) * 0.34
+    canvas = (1.0 - valley_mist_mid[:, :, None]) * canvas + valley_mist_mid[:, :, None] * MIST_LOWER[None, None, :]
+
+    # Budaörs & Tétény limestone crags (-72°..-136°) + Mátyás-hegy/Hármashatár quarry cliffs (-246°..-264°)
+    crag_zone = (
+        0.88 * _ang_window(th_deg, -118.0, 14.0, 16.0)
+        + 0.46 * _ang_window(th_deg, -88.0, 12.0, 14.0)
+        + 0.52 * _ang_gauss(th_deg, -252.0, 7.5)
+    )[None, :]
+    d_mid = np.clip((Z_mid[None, :] - Z) / 220.0, 0.0, 1.0)
+    # Stratified dolomite rock outcrops appear near upper cliffs and steep ridge ribs
+    strata_band = 0.5 + 0.5 * np.sin((Z / 16.0) * np.pi + 4.2 * f2_strata + 2.0 * f2_mtn_macro)
+    rock_mask = np.clip(
+        crag_zone * (0.38 + 0.55 * (1.0 - d_mid) + 0.45 * (f2_mtn_macro - 0.42) + 0.22 * strata_band) - 0.32,
+        0.0, 1.0,
+    )[:, :, None]
+
+    # Midground slate-emerald forest palette
+    mid_for_shd = np.array([78.0, 104.0, 108.0], dtype=np.float32)[None, None, :]
+    mid_for_sun = np.array([120.0, 148.0, 118.0], dtype=np.float32)[None, None, :]
+    # Sunlit Budaörs white-gold dolomite crag palette
+    mid_rock_shd = np.array([132.0, 146.0, 172.0], dtype=np.float32)[None, None, :]
+    mid_rock_sun = np.array([214.0, 202.0, 176.0], dtype=np.float32)[None, None, :]
+
+    s_mid = np.clip(0.20 + 0.92 * ndotl_mid + 0.16 * (f2_canopy - 0.5), 0.0, 1.0)[:, :, None]
+    rgb_mid_for  = (1.0 - s_mid) * mid_for_shd + s_mid * mid_for_sun
+    rgb_mid_rock = (1.0 - s_mid) * mid_rock_shd + s_mid * mid_rock_sun * (0.90 + 0.14 * strata_band[:, :, None])
+    rgb_mid = (1.0 - rock_mask) * rgb_mid_for + rock_mask * rgb_mid_rock
+
+    haze_mid = np.clip(0.22 + 0.22 * (1.0 - d_mid) ** 1.4 + 0.07 * sun_az_warmth, 0.0, 0.62)[:, :, None]
+    rgb_mid = (1.0 - haze_mid) * rgb_mid + haze_mid * MIST_LOWER[None, None, :]
+
+    # Anti-aliased 1.8px soft ridge blend along Z_mid
+    cov_mid = np.clip((Z_mid[None, :] - Z) / 4.2 + 0.5, 0.0, 1.0) * (Z_mid[None, :] > -435.0)
+    canvas = (1.0 - cov_mid[:, :, None]) * canvas + cov_mid[:, :, None] * rgb_mid
+
+    # -------------------------------------------------------------------------
+    # 5. RENDER LAYER C: FOREGROUND RANGE 1 (Olive-Pine Forest, Sunlit Meadow Clearings & Villa Specks)
+    # -------------------------------------------------------------------------
+    valley_mist_fg = np.exp(-np.maximum(0.0, Z - Z_fg[None, :]) / 26.0) * (Z_fg[None, :] > -350.0) * 0.26
+    canvas = (1.0 - valley_mist_fg[:, :, None]) * canvas + valley_mist_fg[:, :, None] * MIST_LOWER[None, None, :]
+
+    d_fg = np.clip((Z_fg[None, :] - Z) / 260.0, 0.0, 1.0)
+    fg_shd = np.array([58.0, 84.0, 54.0], dtype=np.float32)[None, None, :]
+    fg_sun = np.array([104.0, 134.0, 76.0], dtype=np.float32)[None, None, :]
+    fg_meadow = np.array([142.0, 158.0, 88.0], dtype=np.float32)[None, None, :]
+
+    s_fg = np.clip(0.18 + 0.95 * ndotl_fg + 0.22 * (f2_pine_spire - 0.5) + 0.14 * (f2_canopy - 0.5), 0.0, 1.0)[:, :, None]
+    rgb_fg = (1.0 - s_fg) * fg_shd + s_fg * fg_sun
+
+    # Sunlit grassy clearing patches on mid-slopes (with subtle tree-edge shadow rim at top of clearing)
+    clearing_raw = f2_clearings - 0.60 + 0.08 * ndotl_fg
+    clearing_mask = np.clip(clearing_raw / 0.11, 0.0, 1.0) * np.clip(d_fg * 3.0, 0.0, 1.0) * np.clip((420.0 + Z) / 140.0, 0.0, 1.0)
+    rgb_fg = (1.0 - 0.78 * clearing_mask[:, :, None]) * rgb_fg + (0.78 * clearing_mask[:, :, None]) * (fg_meadow * (0.75 + 0.35 * s_fg))
+
+    # Subtle 1943 Buda hillside villa specks (terracotta roofs & cream walls nestled in lower foothills Z ∈ [-360..-150])
+    villa_band = np.clip((Z - (-370.0)) / 40.0, 0.0, 1.0) * np.clip((-130.0 - Z) / 50.0, 0.0, 1.0)
+    villa_noise = _periodic_fbm_aniso(H, W, seed=520, specs=((512, 128, 0.6), (1024, 256, 0.4)), ridged=False)
+    villa_speck = (villa_noise > 0.855).astype(np.float32) * villa_band * (clearing_mask < 0.4)
+    villa_col = np.where((f2_canopy[:, :, None] > 0.5), np.array([174.0, 96.0, 68.0])[None, None, :], np.array([212.0, 198.0, 166.0])[None, None, :])
+    rgb_fg = (1.0 - 0.75 * villa_speck[:, :, None]) * rgb_fg + (0.75 * villa_speck[:, :, None]) * villa_col
+
+    # Ground base blend into Sector 0's budavar_park_grass (RGB ~ 84, 122, 58) at Z = -440..-360
+    t_base_grass = np.clip((-350.0 - Z) / 90.0, 0.0, 1.0)[:, :, None]
+    grass_base = np.array([82.0, 120.0, 58.0], dtype=np.float32)[None, None, :] * (0.88 + 0.24 * f2_canopy[:, :, None])
+    rgb_fg = (1.0 - 0.65 * t_base_grass) * rgb_fg + (0.65 * t_base_grass) * grass_base
+
+    haze_fg = np.clip(0.11 + 0.14 * (1.0 - d_fg), 0.0, 0.32)[:, :, None]
+    rgb_fg = (1.0 - haze_fg) * rgb_fg + haze_fg * MIST_LOWER[None, None, :]
+
+    cov_fg = np.clip((Z_fg[None, :] - Z) / 3.6 + 0.5, 0.0, 1.0) * (Z_fg[None, :] > -435.0)
+    canvas = (1.0 - cov_fg[:, :, None]) * canvas + cov_fg[:, :, None] * rgb_fg
+
+    # -------------------------------------------------------------------------
+    # 6. RENDER LAYER D: TRUE 0° EYE-LEVEL LOWLAND PERSPECTIVE CARPET (Z ∈ [-440 .. +46])
+    #    - East Outer-Pest 1943 Haussmannian Rooftops, Boulevard Trees, Spires & Stacks
+    #    - North Óbuda Historic Suburb (+70°..+88°) & South Csepel River Plain (-45°..-84°)
+    #    - Exact Sunlit Danube S-Bend Continuations at +50°..+70° (NNE) & -52°..-70° (SSE)
+    # -------------------------------------------------------------------------
+    Z_hor_plain = 13.0 + 3.5 * (n1_far_smooth - 0.5)  # True 0° eye-level lowland horizon (~Z = +12..+15)
+    t_hor = np.clip((Z - (-440.0)) / (Z_hor_plain[None, :] - (-440.0)), 0.0, 1.0)  # 0 at base -> 1 at horizon
+    in_plain = np.clip((Z_hor_plain[None, :] - Z) / 3.2 + 0.5, 0.0, 1.0)
+
+    # Lowland azimuthal coverage: active across East, NNE Danube/Óbuda (+88°), and SSE Danube/Csepel (-82°)
+    # Smoothly yields to the West/NW/SW Buda Hills where Z_fg / Z_mid rise from the valley floor
+    lowland_az_w = np.clip(
+        _ang_window(th_deg, 2.0, 74.0, 16.0),  # covers [+76° .. -72°] at full strength, feathering out to [+92° .. -88°]
+        0.0, 1.0,
+    )[None, :]
+
+    # Exact projective perspective foreshortening along vertical rows (1/dz integrated -> horizontal street courses!)
+    persp_scale = 1.0 / (1.0 - 0.87 * np.minimum(t_hor, 0.992))
+    v_persp = np.cumsum(persp_scale[:, 0]) * 0.24  # 1D vertical perspective row phase
+    V_P = v_persp[:, None]
+
+    # Periodic multi-scale urban block textures for 1943 Outer-Pest & Óbuda
+    u_blk1 = _periodic_fbm_aniso(H, W, seed=530, specs=((256, 64, 0.5), (512, 128, 0.5)), ridged=False)
+    u_blk2 = _periodic_fbm_aniso(H, W, seed=531, specs=((1024, 192, 0.55), (2048, 256, 0.45)), ridged=False)
+
+    # Horizontal perspective building courses (roof pitch top -> sunlit facade strip -> courtyard shadow)
+    course_phase = np.mod(V_P + 2.4 * u_blk1 + 0.9 * u_blk2, 1.0)
+    blk_col_phase = np.mod((x_idx[None, :] / W) * 320.0 * (0.65 + 0.55 * t_hor) + 3.1 * u_blk1, 1.0)
+    is_roof = (course_phase < 0.54).astype(np.float32)
+    is_facade = ((course_phase >= 0.54) & (course_phase < 0.84)).astype(np.float32)
+    is_courtyard = (course_phase >= 0.84).astype(np.float32)
+    street_gap = (blk_col_phase < 0.11).astype(np.float32)
+
+    # 1943 Haussmannian roof varieties: terracotta clay (majority), weathered slate/copper, sunlit limestone/ochre walls
+    roof_terra  = np.array([168.0,  90.0,  64.0], dtype=np.float32)[None, None, :] * (0.86 + 0.28 * u_blk2[:, :, None])
+    roof_slate  = np.array([ 86.0, 108.0, 108.0], dtype=np.float32)[None, None, :] * (0.88 + 0.24 * u_blk2[:, :, None])
+    facade_col  = np.array([204.0, 184.0, 144.0], dtype=np.float32)[None, None, :] * (0.85 + 0.26 * u_blk1[:, :, None])
+    shadow_col  = np.array([ 78.0,  74.0,  76.0], dtype=np.float32)[None, None, :]
+
+    slate_sel = (u_blk1 > 0.66).astype(np.float32)[:, :, None]
+    roof_mix = (1.0 - slate_sel) * roof_terra + slate_sel * roof_slate
+    urban_rgb = (
+        is_roof[:, :, None] * roof_mix
+        + is_facade[:, :, None] * facade_col
+        + is_courtyard[:, :, None] * shadow_col
+    )
+    urban_rgb = (1.0 - 0.55 * street_gap[:, :, None]) * urban_rgb + (0.55 * street_gap[:, :, None]) * shadow_col
+    # Micro detail fades smoothly into painterly Impressionist rooftop shimmer at extreme distance (t_hor > 0.65)
+    shimmer_avg = 0.52 * roof_terra + 0.20 * roof_slate + 0.28 * facade_col
+    urban_detail_fade = np.clip((t_hor - 0.58) / 0.40, 0.0, 0.78)[:, :, None]
+    urban_rgb = (1.0 - urban_detail_fade) * urban_rgb + urban_detail_fade * shimmer_avg
+
+    # Green Boulevard Tree Avenues (Andrássy út / Nagykörút) & Városliget City Park Oasis (+9°..+22°)
+    varosliget_park = (
+        _ang_window(th_deg, 15.5, 4.5, 5.5)[None, :]
+        * np.clip((t_hor - 0.30) / 0.14, 0.0, 1.0)
+        * np.clip((0.84 - t_hor) / 0.14, 0.0, 1.0)
+    )
+    avenue_lines = np.clip((np.sin(th_rad[None, :] * 38.0 + t_hor * 9.0 + 3.5 * u_blk1) - 0.78) / 0.22, 0.0, 1.0)
+    tree_park_mask = np.clip(0.76 * varosliget_park + 0.48 * avenue_lines * (0.3 + 0.7 * u_blk2), 0.0, 0.88)[:, :, None]
+    park_tree_rgb = (
+        np.array([76.0, 108.0, 64.0], dtype=np.float32)[None, None, :] * (0.80 + 0.42 * f2_canopy[:, :, None])
+    )
+    urban_rgb = (1.0 - tree_park_mask) * urban_rgb + tree_park_mask * park_tree_rgb
+
+    # Csepel & Southern Alluvial River Plain (-48° .. -86°): green pastures, golden 1943 farmland & poplar hedgerows
+    csepel_rural_w = _ang_window(th_deg, -68.0, 12.0, 10.0)[None, :]
+    field_patch = np.mod(V_P * 0.42 + 4.0 * u_blk1, 1.0)
+    field_gold = np.array([154.0, 148.0, 88.0], dtype=np.float32)[None, None, :] * (0.88 + 0.22 * u_blk2[:, :, None])
+    field_grn  = np.array([ 86.0, 120.0, 64.0], dtype=np.float32)[None, None, :] * (0.86 + 0.26 * f2_canopy[:, :, None])
+    hedgerow   = (np.abs(field_patch - 0.5) < 0.07).astype(np.float32)[:, :, None]
+    rural_rgb  = np.where((u_blk1[:, :, None] > 0.54), field_gold, field_grn)
+    rural_rgb  = (1.0 - 0.65 * hedgerow) * rural_rgb + (0.65 * hedgerow) * np.array([58.0, 84.0, 52.0], dtype=np.float32)[None, None, :]
+    # Keep scattered suburban/industrial Csepel roofs near the river & foreground
+    rural_mix = np.clip(csepel_rural_w * (0.68 + 0.25 * t_hor), 0.0, 0.88)[:, :, None]
+    lowland_rgb = (1.0 - rural_mix) * urban_rgb + rural_mix * rural_rgb
+
+    # Óbuda foothills blend (+75°..+90°): transition Óbuda town blocks into wooded green foothills at t_hor > 0.62
+    obuda_hill_merge = _ang_window(th_deg, 83.0, 5.0, 6.0)[None, :] * np.clip((t_hor - 0.52) / 0.30, 0.0, 1.0)
+    lowland_rgb = (1.0 - obuda_hill_merge[:, :, None]) * lowland_rgb + obuda_hill_merge[:, :, None] * field_grn
+
+    # -------------------------------------------------------------------------
+    # 7. EXACT SUNLIT DANUBE S-BEND CONTINUATIONS (+50°..+70° NNE & -52°..-70° SSE)
+    # -------------------------------------------------------------------------
+    # North Óbuda / Szentendre Danube Bend (+50° .. +70°, in north panel):
+    th_riv_n = 60.0 - 3.4 * np.sin(t_hor * 1.35 * np.pi)
+    hw_riv_n = 9.5 * (1.0 - 0.81 * (t_hor ** 0.64))
+    d_riv_n = _ang_diff_deg(th_deg[None, :], 0.0)  # wrapped [-180, 180)
+    dist_n = np.abs(_ang_diff_deg(d_riv_n, 0.0) - th_riv_n)
+    # South Csepel Danube Bend (-52° .. -70°, in south panel):
+    th_riv_s = -61.0 + 3.6 * np.sin(t_hor * 1.30 * np.pi)
+    hw_riv_s = 9.0 * (1.0 - 0.81 * (t_hor ** 0.64))
+    dist_s = np.abs(_ang_diff_deg(d_riv_n, 0.0) - th_riv_s)
+
+    # Soft perspective river channel masks + wooded distant river islets (Óbudai/Szentendrei-sziget & Csepel-sziget tip)
+    edge_soft = 0.45 + 0.35 * (1.0 - t_hor)
+    water_n = np.clip((hw_riv_n - dist_n) / edge_soft, 0.0, 1.0)
+    water_s = np.clip((hw_riv_s - dist_s) / edge_soft, 0.0, 1.0)
+
+    # Wooded North Islet (Óbudai / Szentendrei-sziget, t_hor ∈ [0.22..0.72])
+    isl_n_dist = np.abs(_ang_diff_deg(d_riv_n, 0.0) - (th_riv_n + 1.5 * (1.0 - 0.55 * t_hor)))
+    isl_n_hw = 0.24 * hw_riv_n * np.sin(np.clip((t_hor - 0.22) / 0.50, 0.0, 1.0) * np.pi)
+    islet_n = np.clip((isl_n_hw - isl_n_dist) / 0.32, 0.0, 1.0) * (isl_n_hw > 0.08)
+
+    # Wooded South Islet (Csepel-sziget northern headland splitting main Danube & Soroksári branch, t_hor ∈ [0.18..0.78])
+    isl_s_dist = np.abs(_ang_diff_deg(d_riv_n, 0.0) - (th_riv_s + 1.7 * (1.0 - 0.50 * t_hor)))
+    isl_s_hw = 0.27 * hw_riv_s * np.sin(np.clip((t_hor - 0.18) / 0.60, 0.0, 1.0) * np.pi)
+    islet_s = np.clip((isl_s_hw - isl_s_dist) / 0.32, 0.0, 1.0) * (isl_s_hw > 0.08)
+
+    islet_tot = np.clip(islet_n + islet_s, 0.0, 1.0)
+    water_mask = np.clip(water_n + water_s, 0.0, 1.0) * (1.0 - islet_tot) * (Z <= Z_hor_plain[None, :])
+
+    # Soft sandy/stone riverbanks & riparian willow tree lines hugging river margins and islets
+    bank_n = np.clip(1.0 - np.abs(dist_n - hw_riv_n) / (0.85 * (1.0 - 0.55 * t_hor)), 0.0, 1.0)
+    bank_s = np.clip(1.0 - np.abs(dist_s - hw_riv_s) / (0.85 * (1.0 - 0.55 * t_hor)), 0.0, 1.0)
+    bank_ring = np.clip(bank_n + bank_s + islet_tot, 0.0, 1.0) * (1.0 - water_mask)
+    riparian_rgb = (
+        0.72 * np.array([72.0, 102.0, 62.0], dtype=np.float32)[None, None, :] * (0.82 + 0.36 * f2_canopy[:, :, None])
+        + 0.28 * np.array([176.0, 168.0, 144.0], dtype=np.float32)[None, None, :]
+    )
+    lowland_rgb = (1.0 - 0.82 * bank_ring[:, :, None]) * lowland_rgb + (0.82 * bank_ring[:, :, None]) * riparian_rgb
+
+    # Sunlit Danube water shading: matches Sector 0 budavar_danube_water at Z=-440, Fresnel sky reflection + ESE sun glint!
+    rip_wave = 0.5 + 0.5 * np.sin(V_P * 3.4 + x_idx[None, :] * 0.18 + 4.5 * u_blk2)
+    water_near = np.array([52.0, 114.0, 140.0], dtype=np.float32)[None, None, :] + 16.0 * (rip_wave[:, :, None] - 0.5)
+    water_far  = np.array([158.0, 192.0, 222.0], dtype=np.float32)[None, None, :]
+    t_fresnel = (t_hor ** 0.72)[:, :, None]
+    water_rgb = (1.0 - t_fresnel) * water_near + t_fresnel * water_far
+
+    # Subtle dark shoreline reflection ribbon right inside the riverbanks
+    shore_refl = (
+        np.clip(1.0 - np.maximum(0.0, hw_riv_n - dist_n) / (1.3 * (1.0 - 0.6 * t_hor) + 0.15), 0.0, 1.0) * water_n
+        + np.clip(1.0 - np.maximum(0.0, hw_riv_s - dist_s) / (1.3 * (1.0 - 0.6 * t_hor) + 0.15), 0.0, 1.0) * water_s
+    )
+    water_rgb *= (1.0 - 0.24 * np.clip(shore_refl, 0.0, 1.0)[:, :, None])
+
+    # Warm golden-ivory sun-glint water shimmer (strongest toward SSE sun azimuth, crisp silver-gold on NNE)
+    glint_sparkle = (np.clip((rip_wave - 0.60) / 0.40, 0.0, 1.0) ** 2.2) * (0.45 + 0.55 * u_blk1)
+    glint_az = 0.42 * water_n + 0.95 * water_s
+    glint_col = np.array([246.0, 234.0, 198.0], dtype=np.float32)[None, None, :]
+    glint_amt = np.clip(glint_sparkle * glint_az * (0.35 + 0.65 * (1.0 - 0.35 * t_hor)), 0.0, 0.72)[:, :, None]
+    water_rgb = (1.0 - glint_amt) * water_rgb + glint_amt * glint_col
+
+    lowland_rgb = (1.0 - water_mask[:, :, None]) * lowland_rgb + water_mask[:, :, None] * water_rgb
+
+    # Lowland atmospheric distance haze (increases naturally as ground plane recedes to horizon r -> 40 km!)
+    haze_plain = np.clip(0.08 + 0.70 * (t_hor ** 1.65) + 0.06 * sun_az_warmth, 0.0, 0.84)[:, :, None]
+    lowland_rgb = (1.0 - haze_plain) * lowland_rgb + haze_plain * MIST_LOWER[None, None, :]
+
+    # Match very bottom 10px (Z = -440..-418) subtly to Sector 0's Pest flagstone / Danube water / Buda grass slabs
+    pest_base_w = (_ang_window(th_deg, 0.0, 44.0, 6.0)[None, :] * np.clip((-418.0 - Z) / 22.0, 0.0, 1.0)) * (1.0 - water_mask)
+    flag_base = np.array([172.0, 166.0, 152.0], dtype=np.float32)[None, None, :]
+    lowland_rgb = (1.0 - 0.38 * pest_base_w[:, :, None]) * lowland_rgb + (0.38 * pest_base_w[:, :, None]) * flag_base
+
+    plain_cov = in_plain * lowland_az_w
+    canvas = (1.0 - plain_cov[:, :, None]) * canvas + plain_cov[:, :, None] * lowland_rgb
+
+    # -------------------------------------------------------------------------
+    # 8. SUBTLE DISTANT 1943 PEST & ÓBUDA CHURCH SPIRES, CUPOLAS & FACTORY STACKS
+    #    (Silhouetted organically in front of hazy Gödöllő Hills, Z tops ∈ [+18 .. +46])
+    # -------------------------------------------------------------------------
+    # (theta_deg, z_base, z_top, half_w_deg, kind: 'spire' | 'twin' | 'dome' | 'stack')
+    distant_landmarks = [
+        # Outer-Pest parish churches & Városliget towers
+        ( 26.2,  4.0, 34.0, 0.22, "twin"),   # Angyalföld / Szt. Margit twin spires
+        ( 15.2,  5.0, 32.0, 0.24, "spire"),  # Városliget Vajdahunyad tower above trees
+        (  6.4,  6.0, 38.0, 0.24, "twin"),   # Rózsák tere Neo-Gothic twin spires
+        ( -3.8,  5.0, 31.0, 0.30, "dome"),   # Outer Erzsébetváros / Dohány cupola silhouette
+        (-11.5,  5.0, 36.0, 0.23, "twin"),   # Józsefváros parish twin towers
+        (-21.8,  4.0, 35.0, 0.20, "spire"),  # Ferencváros Bakáts tér spire
+        (-31.4,  4.0, 29.0, 0.26, "dome"),   # Nagyvárad tér cupola
+        # Óbuda historic spire & 1913 Óbudai Gázgyár towers (+71°..+76°)
+        ( 75.4, -8.0, 24.0, 0.22, "spire"),  # Óbuda parish church spire
+        ( 71.6, -6.0, 30.0, 0.18, "stack"),  # Óbuda Gasworks water/brick tower
+        # 1943 Outer Industrial Belt brick smokestacks (Újpest/Angyalföld NE & Kőbánya/Csepel SE)
+        ( 35.8,  6.0, 38.0, 0.13, "stack"),
+        ( 40.4,  6.0, 44.0, 0.14, "stack"),  # Újpest Tungsram / power station stack
+        ( 44.6,  5.0, 33.0, 0.12, "stack"),
+        (-37.2,  5.0, 39.0, 0.13, "stack"),  # Kőbánya brewery / brickworks stack
+        (-42.5,  5.0, 43.0, 0.14, "stack"),  # Ferencváros / Weiss Manfréd outer stack
+        (-47.4,  4.0, 34.0, 0.12, "stack"),
+        (-56.2,  3.0, 31.0, 0.13, "stack"),  # Csepel industrial stack across SSE Danube
     ]
-    W, H = 1024, 512
-    arrs = [
-        np.asarray(Image.open(find_artifact_img(pfx)).convert("RGB").resize((W, H), Image.Resampling.LANCZOS), dtype=np.float32)
-        for _, pfx in order
+    for lm_th, z_b, z_t, hw_d, lkind in distant_landmarks:
+        d_lm = _ang_diff_deg(th_deg, lm_th)[None, :]
+        h_frac = np.clip((Z - z_b) / max(1.0, z_t - z_b), 0.0, 1.0)
+        in_z = (Z >= z_b) & (Z <= z_t)
+        if lkind == "spire":
+            prof_w = hw_d * (1.0 - 0.78 * (h_frac ** 0.85))
+            mask_lm = np.clip((prof_w - np.abs(d_lm)) / 0.08, 0.0, 1.0) * in_z
+            base_c = np.array([104.0, 124.0, 132.0], dtype=np.float32)
+        elif lkind == "twin":
+            sep = hw_d * 0.85
+            w_each = hw_d * 0.48 * (1.0 - 0.76 * (h_frac ** 0.85))
+            m1 = np.clip((w_each - np.abs(d_lm - sep)) / 0.07, 0.0, 1.0)
+            m2 = np.clip((w_each - np.abs(d_lm + sep)) / 0.07, 0.0, 1.0)
+            nave = np.clip((sep - np.abs(d_lm)) / 0.08, 0.0, 1.0) * (h_frac < 0.42)
+            mask_lm = np.clip(m1 + m2 + nave, 0.0, 1.0) * in_z
+            base_c = np.array([108.0, 126.0, 136.0], dtype=np.float32)
+        elif lkind == "dome":
+            prof_w = hw_d * np.sqrt(np.maximum(0.0, 1.0 - (h_frac ** 1.6)))
+            lantern = np.clip((hw_d * 0.22 - np.abs(d_lm)) / 0.07, 0.0, 1.0) * (h_frac >= 0.78)
+            mask_lm = np.clip(np.clip((prof_w - np.abs(d_lm)) / 0.08, 0.0, 1.0) + lantern, 0.0, 1.0) * in_z
+            base_c = np.array([98.0, 124.0, 130.0], dtype=np.float32)
+        else:  # 'stack'
+            prof_w = hw_d * (1.0 - 0.32 * h_frac)
+            mask_lm = np.clip((prof_w - np.abs(d_lm)) / 0.07, 0.0, 1.0) * in_z
+            base_c = np.array([128.0, 112.0, 116.0], dtype=np.float32)
+            # Subtle pale sunlit steam wisp drifting gently right/southward from stack top
+            plume_dx = d_lm - 0.45 * np.clip((Z - z_t) / 18.0 + 0.1, 0.0, 1.8)
+            plume_dz = (Z - (z_t + 5.0)) / 11.0
+            plume = np.exp(-0.5 * ((plume_dx / 0.55) ** 2 + plume_dz ** 2)) * (Z >= z_t - 2.0) * 0.26
+            canvas = (1.0 - plume[:, :, None]) * canvas + plume[:, :, None] * np.array([216.0, 226.0, 238.0], dtype=np.float32)[None, None, :]
+
+        # Sunlit left/ESE rim highlight + strong ~62% distant atmospheric perspective haze
+        sun_rim = np.where(d_lm > 0.0, 14.0, -8.0)[:, :, None]
+        lm_rgb = 0.38 * (base_c[None, None, :] + sun_rim) + 0.62 * MIST_LOWER[None, None, :]
+        canvas = (1.0 - mask_lm[:, :, None]) * canvas + mask_lm[:, :, None] * lm_rgb
+
+    # 8b. ATMOSPHERIC PERSPECTIVE: the ring sits ~4450u away -> desaturate 28% and pull 20% toward horizon mist
+    lum_c = (0.299 * canvas[:, :, 0] + 0.587 * canvas[:, :, 1] + 0.114 * canvas[:, :, 2])[:, :, None]
+    canvas = 0.72 * canvas + 0.28 * lum_c
+    canvas = 0.80 * canvas + 0.20 * MIST_LOWER[None, None, :]
+
+    # -------------------------------------------------------------------------
+    # 9. SMOOTH DXT5 ALPHA SILHOUETTE DISSOLVE (alpha = 255 -> 0 over 14-22px)
+    # -------------------------------------------------------------------------
+    # Continuous pixel row of Z_skyline(θ): y = 0 is Z=+760, y = 511 is Z=-440
+    y_crest = (760.0 - Z_skyline) / 1200.0 * (H - 1.0)  # (4096,)
+    YY = y_idx[:, None]                                  # (512, 1)
+
+    # Below Z_skyline (YY >= y_crest): subtle lower-horizon warm-blue mist (196,216,236) increasing near the crest
+    dist_below_px = np.maximum(0.0, YY - y_crest[None, :])
+    crest_mist_below = 0.24 * np.exp(-dist_below_px / 24.0) * (YY >= y_crest[None, :])
+    canvas = (1.0 - crest_mist_below[:, :, None]) * canvas + crest_mist_below[:, :, None] * MIST_LOWER[None, None, :]
+
+    # Sample the clean crest RGB right inside the opaque ridge (y_crest + 1.5 px) so the feather zone carries
+    # the exact underlying ridge hue smoothly into warm horizon haze RGB (198, 218, 238)!
+    y_sample_idx = np.clip(np.ceil(y_crest + 1.5).astype(np.int32), 0, H - 1)
+    crest_rgb_row = canvas[y_sample_idx, np.arange(W), :][None, :, :]  # (1, 4096, 3)
+
+    # Soft 15.5..20.5 px (within 14-22px!) atmospheric mist transition zone right above Z_skyline(θ)
+    feather_px = (16.0 + 4.5 * n1_far_smooth)[None, :]  # ∈ [16.0 .. 20.5] px
+    above_px = y_crest[None, :] - YY                     # <= 0 below crest, > 0 above crest
+
+    t_feather = np.clip(above_px / feather_px, 0.0, 1.0)
+    # Smooth cosine alpha feather: 255 for YY >= y_crest (t_feather == 0), 255->0 across feather, 0 above!
+    alpha_f = np.where(
+        above_px <= 0.0,
+        255.0,
+        np.where(
+            above_px >= feather_px,
+            0.0,
+            255.0 * 0.5 * (1.0 + np.cos(np.pi * t_feather)),
+        ),
+    )
+    alpha_u8 = np.clip(np.round(alpha_f), 0.0, 255.0)
+
+    # Blend RGB across the feather zone into warm horizon mist (198, 218, 238), and lock alpha==0 pixels to (198, 218, 238)
+    w_mist_above = np.clip(0.30 + 0.70 * (t_feather ** 0.72), 0.0, 1.0)[:, :, None]
+    rgb_feather = (1.0 - w_mist_above) * crest_rgb_row + w_mist_above * MIST_CREST[None, None, :]
+    rgb_final = np.where((above_px <= 0.0)[:, :, None], canvas, rgb_feather)
+    rgb_final = np.where((alpha_u8 == 0.0)[:, :, None], MIST_CREST[None, None, :], np.clip(rgb_final, 0.0, 255.0))
+
+    pano_rgba = np.concatenate([rgb_final, alpha_u8[:, :, None]], axis=2)  # (512, 4096, 4) float32
+
+    # -------------------------------------------------------------------------
+    # 10. SLICE INTO 4 × 1024x512 CLAMPED PANELS WITH EXACT 0.000 PX BOUNDARY MATCH
+    # -------------------------------------------------------------------------
+    panel_names = [
+        "budavar_vista_east",   # [+45° .. -45°]
+        "budavar_vista_south",  # [-45° .. -135°]
+        "budavar_vista_west",   # [-135° .. -225°]
+        "budavar_vista_north",  # [-225° .. -315°]
     ]
+    c_grid = np.arange(1024, dtype=np.float32) / 1023.0  # 0.0 at c=0 -> 1.0 at c=1023
+    slices_u8 = []
+    for q in range(4):
+        x_f = (1024.0 * q + 1024.0 * c_grid) % float(W)
+        i0 = np.floor(x_f).astype(np.int32) % W
+        i1 = (i0 + 1) % W
+        frac = (x_f - np.floor(x_f))[None, :, None]  # exact 0.0 at c=0 and c=1023!
 
-    # 1. Cyclic horizontal cross-blend between clockwise adjacent panels:
-    # East.right <-> South.left, South.right <-> West.left, West.right <-> North.left, North.right <-> East.left
-    bw = 96
-    orig = [a.copy() for a in arrs]
-    i_idx = np.arange(bw, dtype=np.float32)
-    w_blend = 0.5 * 0.5 * (1.0 + np.cos(np.pi * i_idx / bw))[None, :, None]  # 0.5 at i=0 -> 0.0 at i=bw
-    for k in range(4):
-        A = orig[k]
-        B = orig[(k + 1) % 4]
-        a_right = A[:, W - bw:W, :][:, ::-1, :]  # col 0 = W-1
-        b_left  = B[:, 0:bw, :]                  # col 0 = 0
-        mid = 0.5 * (a_right + b_left)
-        blended_a = (1.0 - w_blend) * a_right + w_blend * mid
-        blended_b = (1.0 - w_blend) * b_left  + w_blend * mid
-        arrs[k][:, W - bw:W, :] = blended_a[:, ::-1, :]
-        arrs[(k + 1) % 4][:, 0:bw, :] = blended_b
+        p0 = pano_rgba[:, i0, :]
+        p1 = pano_rgba[:, i1, :]
+        w0 = (1.0 - frac) * (p0[:, :, 3:4] + 1e-3)
+        w1 = frac * (p1[:, :, 3:4] + 1e-3)
+        rgb_s = (w0 * p0[:, :, :3] + w1 * p1[:, :, :3]) / (w0 + w1)
+        a_s = np.clip(np.round((1.0 - frac) * p0[:, :, 3:4] + frac * p1[:, :, 3:4]), 0.0, 255.0)
+        rgb_s = np.where(a_s == 0.0, MIST_CREST[None, None, :], np.clip(np.round(rgb_s), 0.0, 255.0))
+        sl = np.concatenate([rgb_s, a_s], axis=2).astype(np.uint8)
+        slices_u8.append(sl)
 
-    # 2. Atmospheric aerial perspective haze + top 28% smooth dissolve into sky_toujane horizon blue
-    SKY_RGB = np.array([184.0, 212.0, 242.0], dtype=np.float32)
-    HAZE_RGB = np.array([196.0, 216.0, 238.0], dtype=np.float32)
-    yy = np.arange(H, dtype=np.float32)[:, None, None]
-    t_sky = np.where(yy <= 12.0, 1.0, np.where(yy < 144.0, (np.maximum(0.0, 144.0 - yy) / (144.0 - 12.0)) ** 1.6, 0.0))
+    # Strictly enforce & verify exact boundary column identity across all 4 cyclic seams!
+    for q in range(4):
+        assert np.array_equal(slices_u8[q][:, 1023, :], slices_u8[(q + 1) % 4][:, 0, :]), (
+            f"Boundary column mismatch between slice {q} and {(q + 1) % 4}"
+        )
 
-    out = {}
-    for (mname, _), a in zip(order, arrs):
-        hazed = 0.86 * a + 0.14 * HAZE_RGB[None, None, :]
-        final = (1.0 - t_sky) * hazed + t_sky * SKY_RGB[None, None, :]
-        out[mname] = Image.fromarray(np.clip(final, 0.0, 255.0).astype(np.uint8), "RGB")
-    return out
+    return {
+        mname: Image.fromarray(sl, "RGBA")
+        for mname, sl in zip(panel_names, slices_u8)
+    }
 
 
 # =============================================================================
@@ -1201,7 +1890,12 @@ def main():
     manifest = []
 
     def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale, cull_none=False, seam_blend=False):
-        resized = pil_img.convert("RGB").resize(size, Image.Resampling.LANCZOS)
+        keep_alpha = (mat_kind == "world_blend")
+        if keep_alpha:
+            src_rgba = pil_img.convert("RGBA")
+            resized = src_rgba if src_rgba.size == size else _resize_rgba_alpha_weighted(src_rgba, size)
+        else:
+            resized = pil_img.convert("RGB").resize(size, Image.Resampling.LANCZOS)
         if mipmapped and not clamp and seam_blend:
             resized = make_seamless(resized)
         iwi_path = os.path.join(img_out, f"{mat_name}.iwi")
@@ -1212,16 +1906,25 @@ def main():
             clamp=clamp, cull_none=cull_none,
         )
         web_size = (min(size[0], 512), min(size[1], 512))
-        resized.resize(web_size, Image.Resampling.LANCZOS).save(
-            os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
-        )
+        if keep_alpha:
+            # RGBA PNG for the WebGL preview (alpha-blended horizon) + sky-composited JPG fallback
+            web_rgba = resized if resized.size == web_size else _resize_rgba_alpha_weighted(resized, web_size)
+            web_rgba.save(os.path.join(WEB_TEX_DIR, f"{mat_name}.png"))
+            composite_vista_over_sky_toujane(web_rgba, mat_name).save(
+                os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
+            )
+        else:
+            resized.resize(web_size, Image.Resampling.LANCZOS).save(
+                os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
+            )
         manifest.append((mat_name, size, iwi_bytes, mat_bytes))
         print(f"[OK] {mat_name:28s} {size[0]}x{size[1]} clamp={int(clamp)} cull_none={int(cull_none)} -> IWi={iwi_bytes//1024:4d} KB, Mat={mat_bytes:3d} B")
 
     # 1. Four Seamless Sky-Faded Sunny 1943 Budapest Horizon Vistas (1024x512, mipmapped + clamped)
     vista_imgs = build_seamless_horizon_vistas()
     for mname, img in vista_imgs.items():
-        build_entry(mname, img, (1024, 512), True, True, "world_opaque", SURF_DEFAULT, CONTENTS_SOLID, (1024, 512))
+        # v1.4: phong_blend (a_training_target layout, sortKey 28) -> DXT5 alpha dissolves the ridge into the real sky
+        build_entry(mname, img, (1024, 512), True, True, "world_blend", SURF_DEFAULT, CONTENTS_SOLID, (1024, 512))
 
     # 2. Six Seamless Photorealistic Budapest Architectural Textures (512x512, mipmapped)
     arch_tex = [

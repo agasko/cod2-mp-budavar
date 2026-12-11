@@ -450,24 +450,30 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
 
     # --- Playable L-Shaped Royal Oratory Gallery (Z = +176) ---
     # 14-step micro-detailed interior stone stairs [X=-948..-784, Y=604..664, Z=64..176] (8u rise, 2u nosing!)
-    m.add_stairs(-948.0, 604.0, -784.0, 664.0, 64.0, 176.0, "+x", ST_TOP, ST_RIS, STONE, step_height=8.0, nosing=2.0, caulk_sides=("ny",))
+    # v1.4: first step moved 48u off the west wall (flat landing X[-960..-912]); stair ends on the gallery at X=-744.
+    m.add_stairs(-912.0, 600.0, -744.0, 664.0, 64.0, 176.0, "+x", ST_TOP, ST_RIS, STONE, step_height=8.0, nosing=2.0, caulk_sides=("ny",))
+    # Invisible guard along the open north side of the stair flight (no falling off / no clipping into the nave)
+    m.add_box(-912.0, 664.0, 64.0, -744.0, 668.0, 240.0, mat_all="clip_player", render=False, detail=True)
     # Structural Gallery Slabs [Z=164..176] (South wing X[-784..-360], Y[600..688]; East wing X[-488..-360], Y[688..1136])
-    m.add_box(-784.0, 600.0, 164.0, -360.0, 688.0, 176.0, mat_all=STONE, mats={"pz": FL_INT, "ny": "caulk", "px": "caulk"}, tex_scale=64.0)
+    m.add_box(-744.0, 600.0, 164.0, -360.0, 688.0, 176.0, mat_all=STONE, mats={"pz": FL_INT, "ny": "caulk", "px": "caulk"}, tex_scale=64.0)
     m.add_box(-488.0, 688.0, 164.0, -360.0, 1136.0, 176.0, mat_all=STONE, mats={"pz": FL_INT, "ny": "caulk", "px": "caulk"}, tex_scale=64.0)
     # Molded Corbel Brackets supporting the cantilevered Oratory Gallery soffit [Z=148..164]
     for cy_b in (720.0, 840.0, 960.0, 1080.0):
         m.add_detail_box(-488.0, cy_b - 6.0, 152.0, -472.0, cy_b + 6.0, 164.0, TRIM_I, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
-    for cx_b in (-748.0, -636.0, -524.0):
+    for cx_b in (-728.0, -636.0, -524.0):
         m.add_detail_box(cx_b - 6.0, 672.0, 152.0, cx_b + 6.0, 688.0, 164.0, TRIM_I, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
 
     # Pierced Gothic Stone Balustrade along the East Oratory Gallery [X=-488..-474, Y=688..1134, Z=176..214] (38u crouch cover!)
     _add_gothic_oratory_balustrade_y(m, -488.0, -474.0, 688.0, 1134.0, 176.0, height=38.0)
     # South Gallery Guard Balustrade [X=-782..-492, Y=674..686, Z=176..214]
-    m.add_detail_box(-782.0, 674.0, 176.0, -492.0, 686.0, 184.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0)
-    for gx_c in range(-756, -504, 32):
+    m.add_detail_box(-742.0, 674.0, 176.0, -492.0, 686.0, 184.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0)
+    for gx_c in range(-724, -504, 32):
         m.add_detail_box(float(gx_c), 677.0, 184.0, float(gx_c + 6), 683.0, 208.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=False)
-    m.add_detail_box(-784.0, 672.0, 208.0, -490.0, 688.0, 214.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
-    m.add_box(-782.0, 674.0, 184.0, -492.0, 686.0, 208.0, mat_all="clip_player", render=False, detail=True)
+    m.add_detail_box(-744.0, 672.0, 208.0, -490.0, 688.0, 214.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
+    m.add_box(-742.0, 674.0, 184.0, -492.0, 686.0, 208.0, mat_all="clip_player", render=False, detail=True)
+    # v1.4 anti-escape: clip the east-wall gallery sniper windows (bullets still pass)
+    for wy0, wy1 in ((624.0, 712.0), (996.0, 1084.0)):
+        m.add_box(-344.0, wy0, 216.0, -336.0, wy1, 268.0, mat_all="clip_player", render=False, detail=True)
 
     # Interior Warm Gothic Chandelier Lighting (suspended from ceiling at Z=288)
     m.add_chandelier_prop(-636.0,  860.0, 288.0, drop=44.0)

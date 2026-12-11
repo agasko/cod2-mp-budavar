@@ -178,12 +178,26 @@ def infer_material_flags(name: str) -> tuple[int, int]:
     name = resolve_material(name)
     if name in MATERIAL_FLAGS_DB:
         return MATERIAL_FLAGS_DB[name]
+    mat_disk = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "iwd_staging", "materials", name)
+    if os.path.isfile(mat_disk):
+        try:
+            with open(mat_disk, "rb") as mf:
+                hdr = mf.read(68)
+            if len(hdr) >= 44:
+                sf, cf = struct.unpack_from("<II", hdr, 36)
+                return (int(sf), int(cf))
+        except OSError:
+            pass
     nl = name.lower()
+    if "vista" in nl:
+        return (0x00000000, 0x00000001)
+    if "water" in nl or "danube" in nl:
+        return (20 << 20, 0x00000001)  # water
     if "wood" in nl or "oak" in nl or "panel" in nl:
         return (21 << 20, 0x00000001)  # wood
-    if "brick" in nl or "rooftile" in nl or "clay" in nl or "hearth" in nl:
+    if "brick" in nl or "rooftile" in nl or "clay" in nl or "hearth" in nl or "terracotta" in nl or "facade" in nl:
         return (2 << 20, 0x00000001)   # brick
-    if "plaster" in nl or "wallpaper" in nl or "damask" in nl or "ceiling" in nl or "baroque" in nl:
+    if "plaster" in nl or "wallpaper" in nl or "damask" in nl or "ceiling" in nl or "baroque" in nl or "stucco" in nl:
         return (16 << 20, 0x00000001)  # plaster
     if "carpet" in nl or "velvet" in nl:
         return (3 << 20, 0x00000001)   # carpet
@@ -191,11 +205,11 @@ def infer_material_flags(name: str) -> tuple[int, int]:
         return (4 << 20, 0x00000001)   # cloth
     if "glass" in nl or "stainglass" in nl or "window" in nl:
         return (9 << 20, 0x00000001)   # glass (opaque)
-    if "iron" in nl or "metal" in nl or "copper" in nl:
+    if "iron" in nl or "metal" in nl or "copper" in nl or "steel" in nl or "chain" in nl:
         return (13 << 20, 0x00000001)  # metal
     if "cobble" in nl or "asphalt" in nl or "sidewalk" in nl:
         return (22 << 20, 0x00000001)  # asphalt
-    if "grass" in nl:
+    if "grass" in nl or "forest" in nl or "hill" in nl or "foliage" in nl:
         return (10 << 20, 0x00000001)  # grass
     return (17 << 20, 0x00000001)
 
@@ -228,6 +242,25 @@ class TriFace:
     sector_id: int = 0
 
 
+@dataclass
+class SmoothMesh:
+    """Indexed smooth-shaded 3D triangle mesh with contiguous KxK lightmap sub-patch & aerial haze."""
+    positions: np.ndarray          # (V, 3) float32
+    normals: np.ndarray            # (V, 3) float32
+    uvs: np.ndarray                # (V, 2) float32
+    lm_uvs_norm: np.ndarray        # (V, 2) float32 in [0, 1]^2
+    colors: np.ndarray             # (V, 4) uint8
+    tris: np.ndarray               # (T, 3) int32
+    material: str
+    lm_patch_tiles: int = 8
+    unlit: bool = False
+    alpha_blend: bool = False
+    haze_rgb: tuple[int, int, int] = (196, 216, 238)
+    vertex_ao: Optional[np.ndarray] = None
+    vertex_haze: Optional[np.ndarray] = None
+    sector_id: int = 0
+
+
 CONTENTS_DETAIL_FLAG = 134217728  # 0x08000000 in CoD2 Radiant iwmap 4
 
 
@@ -253,6 +286,7 @@ class CoD2MapBuilder:
         self.world_brushes: list[ConvexBrush] = []
         self.submodels: list[tuple[dict[str, str], list[ConvexBrush]]] = []  # (entity_kv, brushes)
         self.faces: list[QuadFace | TriFace] = []
+        self.smooth_meshes: list[SmoothMesh] = []
         self.entities: list[dict[str, str]] = []
         # Point lights (indoor warm lanterns, church chandeliers, casemate torches, St Stephen Hall)
         self.point_lights: list[tuple[tuple[float, float, float], tuple[float, float, float], float]] = []
@@ -450,10 +484,12 @@ class CoD2MapBuilder:
         collide: bool = True,
         casts_shadow: bool = True,
         unlit: bool = False,
+        render: bool = True,
     ):
         """
         Builds a genuine 5-sided sloped wedge brush (for weathered plinth drips, buttress caps,
-        chimney shoulders, roof slopes & angled hills) in BOTH iwmap 4 (.map) AND IBSP v4 (.d3dbsp)!
+        chimney shoulders, roof slopes, player-clip stair ramps & angled hills) in BOTH iwmap 4 (.map)
+        AND IBSP v4 (.d3dbsp)!
         """
         assert x0 < x1 and y0 < y1 and z0 < z1
         mat_slope_r     = resolve_material(mat_slope)
@@ -504,6 +540,9 @@ class CoD2MapBuilder:
         else:
             raise ValueError(slope_dir)
 
+        if mat_slope_r in {"clip_player", "clip", "clip_missile"}:
+            mats = {k: mat_slope_r for k in ("nx", "px", "ny", "py", "nz", "pz")}
+
         self.world_brushes.append(ConvexBrush(
             mins=(x0, y0, z0),
             maxs=(x1, y1, z1),
@@ -515,14 +554,19 @@ class CoD2MapBuilder:
             sector_id=self.current_sector,
         ))
 
+        if not render:
+            return
+
+        skip_render = {"caulk", "nodraw", "clip", "clip_player", "clip_missile", "trigger", "ladder"}
         cs = (casts_shadow and collide)
-        self.faces.append(QuadFace(verts=quad, normal=snrm, material=mat_slope_r, tex_scale=tex_scale, unlit=unlit, casts_shadow=cs, sector_id=self.current_sector))
-        if mat_sides_r != "caulk":
+        if render and mat_slope_r not in skip_render:
+            self.faces.append(QuadFace(verts=quad, normal=snrm, material=mat_slope_r, tex_scale=tex_scale, unlit=unlit, casts_shadow=cs, sector_id=self.current_sector))
+        if render and mat_sides_r not in skip_render:
             for tv, tn in tris:
                 self.faces.append(TriFace(verts=tv, normal=tn, material=mat_sides_r, tex_scale=tex_scale, unlit=unlit, casts_shadow=cs, sector_id=self.current_sector))
-        if mat_high_back_r != "caulk":
+        if render and mat_high_back_r not in skip_render:
             self.faces.append(QuadFace(verts=back_face[2], normal=back_face[1], material=mat_high_back_r, tex_scale=tex_scale, unlit=unlit, casts_shadow=cs, sector_id=self.current_sector))
-        if mat_bottom_r != "caulk":
+        if render and mat_bottom_r not in skip_render:
             self.faces.append(QuadFace(verts=[(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)], normal=(0.0, 0.0, -1.0), material=mat_bottom_r, tex_scale=tex_scale, unlit=unlit, casts_shadow=cs, sector_id=self.current_sector))
 
     def add_decal_panel(
@@ -706,14 +750,22 @@ class CoD2MapBuilder:
         mat_riser: str = "budavar_stair_riser",
         mat_side: str = "budavar_soskut_stone",
         step_height: float = 8.0,
+        detail: bool = True,
         nosing: float = 2.0,
         tread_thick: float = 2.0,
         caulk_sides: tuple[str, ...] = (),
+        solid_under: bool = True,
+        player_clip_ramp: bool = True,
     ):
         """
-        Builds realistic micro-detailed CoD2 stairs (flag 134217728 detail):
-        Each step has a recessed riser block + an overhanging 2u-thick tread slab with front nosing,
-        and caulk on all unseen rear/bottom/abutting faces (Zero Z-Fighting, smooth 8u walk-up).
+        Builds realistic micro-detailed CoD2 stairs:
+        - Each step has a recessed riser block + overhanging tread slab with front nosing,
+          and caulk on unseen rear/bottom/abutting faces (0 Z-Fighting).
+        - solid_under=True fills solidly beneath every step i >= 1 down to z_bottom with
+          visible_faces strictly limited to non-caulked exterior left/right cheek faces.
+        - player_clip_ramp=True adds an invisible CONTENTS_PLAYERCLIP sloped wedge flush
+          across all nosing tips + a flush top-step clip_player cap so 32x32x72 players
+          glide effortlessly while bullets hit the real 3D treads/risers.
         """
         mat_top_r   = resolve_material(mat_top)
         mat_riser_r = resolve_material(mat_riser)
@@ -722,48 +774,963 @@ class CoD2MapBuilder:
         n_steps = max(2, int(round(dz / step_height)))
         sh = dz / n_steps
         c_set = set(caulk_sides)
+        has_nosing = (sh > tread_thick + 1.0 and nosing > 0.0)
+        eff_nosing = nosing if has_nosing else 0.0
 
         for i in range(n_steps):
             zt = round(z_bottom + (i + 1) * sh, 2)
             zb_step = round(z_bottom + i * sh, 2)
-            zt_riser = round(zt - tread_thick, 2) if (sh > tread_thick + 1.0 and nosing > 0.0) else zt
+            zt_riser = round(zt - tread_thick, 2) if has_nosing else zt
 
             if direction == "+y":
                 sy0 = round(y0 + (y1 - y0) * (i / n_steps), 2)
                 sy1 = round(y0 + (y1 - y0) * ((i + 1) / n_steps), 2)
+                if solid_under and i >= 1 and zb_step > z_bottom:
+                    vis_u = {"nx", "px"} - c_set
+                    self.add_box(x0, sy0, z_bottom, x1, sy1, zb_step, mat_all=mat_side_r, visible_faces=vis_u, tex_scale=64.0, detail=detail, emit_map_brush=True)
                 vis_r = {"ny", "nx", "px"} - c_set
-                self.add_detail_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_side_r, visible_faces=vis_r, mats={"ny": mat_riser_r if "ny" in vis_r else "caulk"}, tex_scale=64.0)
+                self.add_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_all=mat_side_r, visible_faces=vis_r, mats={"ny": mat_riser_r if "ny" in vis_r else "caulk"}, tex_scale=64.0, detail=detail, emit_map_brush=True)
                 if zt_riser < zt:
                     vis_t = {"pz", "ny", "nz", "nx", "px"} - c_set
-                    self.add_detail_box(x0, sy0 - nosing, zt_riser, x1, sy1, zt, mat_top_r, visible_faces=vis_t, mats={"nx": mat_side_r if "nx" in vis_t else "caulk", "px": mat_side_r if "px" in vis_t else "caulk"}, tex_scale=64.0)
+                    self.add_box(x0, sy0 - eff_nosing, zt_riser, x1, sy1, zt, mat_all=mat_top_r, visible_faces=vis_t, mats={"nx": mat_side_r if "nx" in vis_t else "caulk", "px": mat_side_r if "px" in vis_t else "caulk"}, tex_scale=64.0, detail=detail, emit_map_brush=True)
             elif direction == "-y":
                 sy1 = round(y1 - (y1 - y0) * (i / n_steps), 2)
                 sy0 = round(y1 - (y1 - y0) * ((i + 1) / n_steps), 2)
+                if solid_under and i >= 1 and zb_step > z_bottom:
+                    vis_u = {"nx", "px"} - c_set
+                    self.add_box(x0, sy0, z_bottom, x1, sy1, zb_step, mat_all=mat_side_r, visible_faces=vis_u, tex_scale=64.0, detail=detail, emit_map_brush=True)
                 vis_r = {"py", "nx", "px"} - c_set
-                self.add_detail_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_side_r, visible_faces=vis_r, mats={"py": mat_riser_r if "py" in vis_r else "caulk"}, tex_scale=64.0)
+                self.add_box(x0, sy0, zb_step, x1, sy1, zt_riser, mat_all=mat_side_r, visible_faces=vis_r, mats={"py": mat_riser_r if "py" in vis_r else "caulk"}, tex_scale=64.0, detail=detail, emit_map_brush=True)
                 if zt_riser < zt:
                     vis_t = {"pz", "py", "nz", "nx", "px"} - c_set
-                    self.add_detail_box(x0, sy0, zt_riser, x1, sy1 + nosing, zt, mat_top_r, visible_faces=vis_t, mats={"nx": mat_side_r if "nx" in vis_t else "caulk", "px": mat_side_r if "px" in vis_t else "caulk"}, tex_scale=64.0)
+                    self.add_box(x0, sy0, zt_riser, x1, sy1 + eff_nosing, zt, mat_all=mat_top_r, visible_faces=vis_t, mats={"nx": mat_side_r if "nx" in vis_t else "caulk", "px": mat_side_r if "px" in vis_t else "caulk"}, tex_scale=64.0, detail=detail, emit_map_brush=True)
             elif direction == "+x":
                 sx0 = round(x0 + (x1 - x0) * (i / n_steps), 2)
                 sx1 = round(x0 + (x1 - x0) * ((i + 1) / n_steps), 2)
+                if solid_under and i >= 1 and zb_step > z_bottom:
+                    vis_u = {"ny", "py"} - c_set
+                    self.add_box(sx0, y0, z_bottom, sx1, y1, zb_step, mat_all=mat_side_r, visible_faces=vis_u, tex_scale=64.0, detail=detail, emit_map_brush=True)
                 vis_r = {"nx", "ny", "py"} - c_set
-                self.add_detail_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_side_r, visible_faces=vis_r, mats={"nx": mat_riser_r if "nx" in vis_r else "caulk"}, tex_scale=64.0)
+                self.add_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_all=mat_side_r, visible_faces=vis_r, mats={"nx": mat_riser_r if "nx" in vis_r else "caulk"}, tex_scale=64.0, detail=detail, emit_map_brush=True)
                 if zt_riser < zt:
                     vis_t = {"pz", "nx", "nz", "ny", "py"} - c_set
-                    self.add_detail_box(sx0 - nosing, y0, zt_riser, sx1, y1, zt, mat_top_r, visible_faces=vis_t, mats={"ny": mat_side_r if "ny" in vis_t else "caulk", "py": mat_side_r if "py" in vis_t else "caulk"}, tex_scale=64.0)
+                    self.add_box(sx0 - eff_nosing, y0, zt_riser, sx1, y1, zt, mat_all=mat_top_r, visible_faces=vis_t, mats={"ny": mat_side_r if "ny" in vis_t else "caulk", "py": mat_side_r if "py" in vis_t else "caulk"}, tex_scale=64.0, detail=detail, emit_map_brush=True)
             elif direction == "-x":
                 sx1 = round(x1 - (x1 - x0) * (i / n_steps), 2)
                 sx0 = round(x1 - (x1 - x0) * ((i + 1) / n_steps), 2)
+                if solid_under and i >= 1 and zb_step > z_bottom:
+                    vis_u = {"ny", "py"} - c_set
+                    self.add_box(sx0, y0, z_bottom, sx1, y1, zb_step, mat_all=mat_side_r, visible_faces=vis_u, tex_scale=64.0, detail=detail, emit_map_brush=True)
                 vis_r = {"px", "ny", "py"} - c_set
-                self.add_detail_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_side_r, visible_faces=vis_r, mats={"px": mat_riser_r if "px" in vis_r else "caulk"}, tex_scale=64.0)
+                self.add_box(sx0, y0, zb_step, sx1, y1, zt_riser, mat_all=mat_side_r, visible_faces=vis_r, mats={"px": mat_riser_r if "px" in vis_r else "caulk"}, tex_scale=64.0, detail=detail, emit_map_brush=True)
                 if zt_riser < zt:
                     vis_t = {"pz", "px", "nz", "ny", "py"} - c_set
-                    self.add_detail_box(sx0, y0, zt_riser, sx1 + nosing, y1, zt, mat_top_r, visible_faces=vis_t, mats={"ny": mat_side_r if "ny" in vis_t else "caulk", "py": mat_side_r if "py" in vis_t else "caulk"}, tex_scale=64.0)
+                    self.add_box(sx0, y0, zt_riser, sx1 + eff_nosing, y1, zt, mat_all=mat_top_r, visible_faces=vis_t, mats={"ny": mat_side_r if "ny" in vis_t else "caulk", "py": mat_side_r if "py" in vis_t else "caulk"}, tex_scale=64.0, detail=detail, emit_map_brush=True)
             else:
                 raise ValueError(direction)
-        # Smooth player clip ramp underneath/flush with nosings for effortless CoD2 strafe-climbing
-        self.add_box(x0, y0, z_bottom, x1, y1, max(z_bottom + 4.0, z_bottom + sh), mat_all="caulk", render=False, detail=True)
+
+        if player_clip_ramp and n_steps >= 2:
+            z_tip_0 = round(z_bottom + sh, 2)
+            z_tip_top = round(z_top, 2)
+            if direction == "+y":
+                y_tip_0 = round(y0 - eff_nosing, 2)
+                sy0_top = round(y0 + (y1 - y0) * ((n_steps - 1) / n_steps), 2)
+                y_tip_top = round(sy0_top - eff_nosing, 2)
+                if y_tip_0 < y_tip_top and z_tip_0 < z_tip_top:
+                    self.add_sloped_wedge(x0, y_tip_0, z_tip_0, x1, y_tip_top, z_tip_top, "+y", "clip_player", render=False, detail=True, collide=True, casts_shadow=False)
+                if y_tip_top < y1:
+                    self.add_box(x0, y_tip_top, z_bottom, x1, y1, z_tip_top, mat_all="clip_player", render=False, detail=True, collide=True, casts_shadow=False)
+            elif direction == "-y":
+                y_tip_0 = round(y1 + eff_nosing, 2)
+                sy1_top = round(y1 - (y1 - y0) * ((n_steps - 1) / n_steps), 2)
+                y_tip_top = round(sy1_top + eff_nosing, 2)
+                if y_tip_top < y_tip_0 and z_tip_0 < z_tip_top:
+                    self.add_sloped_wedge(x0, y_tip_top, z_tip_0, x1, y_tip_0, z_tip_top, "-y", "clip_player", render=False, detail=True, collide=True, casts_shadow=False)
+                if y0 < y_tip_top:
+                    self.add_box(x0, y0, z_bottom, x1, y_tip_top, z_tip_top, mat_all="clip_player", render=False, detail=True, collide=True, casts_shadow=False)
+            elif direction == "+x":
+                x_tip_0 = round(x0 - eff_nosing, 2)
+                sx0_top = round(x0 + (x1 - x0) * ((n_steps - 1) / n_steps), 2)
+                x_tip_top = round(sx0_top - eff_nosing, 2)
+                if x_tip_0 < x_tip_top and z_tip_0 < z_tip_top:
+                    self.add_sloped_wedge(x_tip_0, y0, z_tip_0, x_tip_top, y1, z_tip_top, "+x", "clip_player", render=False, detail=True, collide=True, casts_shadow=False)
+                if x_tip_top < x1:
+                    self.add_box(x_tip_top, y0, z_bottom, x1, y1, z_tip_top, mat_all="clip_player", render=False, detail=True, collide=True, casts_shadow=False)
+            elif direction == "-x":
+                x_tip_0 = round(x1 + eff_nosing, 2)
+                sx1_top = round(x1 - (x1 - x0) * ((n_steps - 1) / n_steps), 2)
+                x_tip_top = round(sx1_top + eff_nosing, 2)
+                if x_tip_top < x_tip_0 and z_tip_0 < z_tip_top:
+                    self.add_sloped_wedge(x_tip_top, y0, z_tip_0, x_tip_0, y1, z_tip_top, "-x", "clip_player", render=False, detail=True, collide=True, casts_shadow=False)
+                if x0 < x_tip_top:
+                    self.add_box(x0, y0, z_bottom, x_tip_top, y1, z_tip_top, mat_all="clip_player", render=False, detail=True, collide=True, casts_shadow=False)
+
+    # -------------------------------------------------------------------------
+    # v1.4 SMOOTHMESH 3D VISTA & ARCHITECTURAL GEOMETRY ENGINE (5 PUBLIC APIS)
+    # -------------------------------------------------------------------------
+    def add_terrain_heightfield(
+        self,
+        x_grid,
+        y_grid,
+        z_grid,
+        material: str,
+        uv_scale: float = 256.0,
+        lm_patch_tiles: int = 12,
+        haze_rgb: tuple[int, int, int] = (196, 216, 238),
+        haze_start_r: float = 1700.0,
+        haze_end_r: float = 4400.0,
+        max_haze: float = 0.45,
+        ao_strength: float = 0.22,
+        max_radius: float = 4400.0,
+    ) -> None:
+        """
+        Builds a smooth indexed 3D terrain heightfield SmoothMesh from 2D (Nx, Ny) grids with:
+        - Radial clipping/clamping to max_radius (drops exterior triangles, clamps straddling vertices)
+        - Smooth area-weighted vertex normals
+        - Multi-scale Laplacian valley ambient occlusion (ao_strength)
+        - Radial aerial-perspective distance haze ((r - haze_start_r)/(haze_end_r - haze_start_r) up to max_haze)
+        """
+        mat_r = resolve_material(material)
+        zg = np.asarray(z_grid, dtype=np.float32)
+        xg = np.asarray(x_grid, dtype=np.float32)
+        yg = np.asarray(y_grid, dtype=np.float32)
+        if xg.ndim == 1 and yg.ndim == 1 and zg.ndim == 2:
+            if zg.shape == (xg.shape[0], yg.shape[0]):
+                xg, yg = np.meshgrid(xg, yg, indexing="ij")
+            elif zg.shape == (yg.shape[0], xg.shape[0]):
+                xg, yg = np.meshgrid(xg, yg, indexing="xy")
+        assert xg.shape == yg.shape == zg.shape and xg.ndim == 2, f"Expected matching 2D grids, got {xg.shape}, {yg.shape}, {zg.shape}"
+        nx, ny = xg.shape
+        if nx < 2 or ny < 2:
+            return
+
+        # Multi-scale Laplacian valley AO on the unclipped heightfield
+        zp1 = np.pad(zg, 1, mode="edge")
+        mean3 = (
+            zp1[:-2, :-2] + zp1[:-2, 1:-1] + zp1[:-2, 2:]
+            + zp1[1:-1, :-2] + zp1[1:-1, 2:]
+            + zp1[2:, :-2] + zp1[2:, 1:-1] + zp1[2:, 2:]
+        ) / 8.0
+        zp2 = np.pad(zg, 2, mode="edge")
+        mean5 = (
+            zp2[:-4, 2:-2] + zp2[4:, 2:-2] + zp2[2:-2, :-4] + zp2[2:-2, 4:]
+            + zp2[:-4, :-4] + zp2[:-4, 4:] + zp2[4:, :-4] + zp2[4:, 4:]
+        ) / 8.0
+        dx_step = float(np.mean(np.hypot(np.diff(xg, axis=0), np.diff(yg, axis=0)))) if nx > 1 else 64.0
+        dy_step = float(np.mean(np.hypot(np.diff(xg, axis=1), np.diff(yg, axis=1)))) if ny > 1 else 64.0
+        h_step = max(8.0, 0.5 * (dx_step + dy_step))
+        concavity = np.clip(0.55 * (mean3 - zg) / h_step + 0.45 * (mean5 - zg) / (2.0 * h_step), 0.0, 2.0)
+        ao_grid = (1.0 - float(ao_strength) * np.tanh(concavity * 1.6)).astype(np.float32)
+
+        pos = np.stack([xg.ravel(), yg.ravel(), zg.ravel()], axis=1).astype(np.float32)
+        radii_orig = np.hypot(pos[:, 0], pos[:, 1])
+
+        ii, jj = np.meshgrid(np.arange(nx - 1, dtype=np.int32), np.arange(ny - 1, dtype=np.int32), indexing="ij")
+        v00 = (ii * ny + jj).ravel()
+        v10 = ((ii + 1) * ny + jj).ravel()
+        v11 = ((ii + 1) * ny + (jj + 1)).ravel()
+        v01 = (ii * ny + (jj + 1)).ravel()
+
+        tris_a = np.stack([v00, v10, v11], axis=1)
+        tris_b = np.stack([v00, v11, v01], axis=1)
+        tris = np.concatenate([tris_a, tris_b], axis=0)
+
+        # Drop triangles completely outside max_radius; radially clamp straddling vertices to max_radius
+        if max_radius is not None and max_radius > 0.0:
+            mr = float(max_radius)
+            tri_r_min = np.minimum.reduce([radii_orig[tris[:, 0]], radii_orig[tris[:, 1]], radii_orig[tris[:, 2]]])
+            tris = tris[tri_r_min < mr - 0.5]
+            if tris.shape[0] == 0:
+                return
+            outside_v = radii_orig > mr
+            if np.any(outside_v):
+                scale = (mr / np.maximum(radii_orig[outside_v], 1e-6)).astype(np.float32)
+                pos[outside_v, 0] *= scale
+                pos[outside_v, 1] *= scale
+
+        # Ensure every heightfield triangle winds CCW wrt +Z upward normal and skip degenerate slivers
+        p0 = pos[tris[:, 0]]
+        p1 = pos[tris[:, 1]]
+        p2 = pos[tris[:, 2]]
+        cr = np.cross(p1 - p0, p2 - p0)
+        flip = cr[:, 2] < 0.0
+        if np.any(flip):
+            tris[flip, 1], tris[flip, 2] = tris[flip, 2].copy(), tris[flip, 1].copy()
+            cr[flip] = -cr[flip]
+        valid_mask = (np.sum(cr * cr, axis=1) > 1.0e-3) & (cr[:, 2] > 1.0e-4)
+        tris = tris[valid_mask]
+        cr = cr[valid_mask]
+        if tris.shape[0] == 0:
+            return
+
+        # Compact to referenced vertices only
+        used_v = np.unique(tris.ravel())
+        remap = np.full(pos.shape[0], -1, dtype=np.int32)
+        remap[used_v] = np.arange(used_v.shape[0], dtype=np.int32)
+        pos = pos[used_v]
+        ao_flat = ao_grid.ravel()[used_v]
+        tris = remap[tris]
+
+        # Smooth area-weighted vertex normals (cr magnitude == 2 * triangle area)
+        v_nrm = np.zeros_like(pos, dtype=np.float64)
+        cr64 = cr.astype(np.float64)
+        np.add.at(v_nrm, tris[:, 0], cr64)
+        np.add.at(v_nrm, tris[:, 1], cr64)
+        np.add.at(v_nrm, tris[:, 2], cr64)
+        nlen = np.linalg.norm(v_nrm, axis=1, keepdims=True)
+        bad_n = (nlen[:, 0] < 1e-6)
+        v_nrm = np.where(nlen > 1e-6, v_nrm / np.maximum(nlen, 1e-9), 0.0)
+        v_nrm[bad_n] = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        v_nrm = v_nrm.astype(np.float32)
+
+        # Radial distance aerial-perspective haze
+        rad_cur = np.hypot(pos[:, 0], pos[:, 1])
+        denom = max(1e-3, float(haze_end_r) - float(haze_start_r))
+        haze_t = np.clip((rad_cur - float(haze_start_r)) / denom, 0.0, 1.0)
+        v_haze = (haze_t * float(max_haze)).astype(np.float32)
+
+        # World-scaled texture UVs + normalized [0, 1]^2 lightmap UVs
+        inv_uv = 1.0 / max(1.0, float(uv_scale))
+        uvs = np.stack([pos[:, 0] * inv_uv, -pos[:, 1] * inv_uv], axis=1).astype(np.float32)
+        xmin, xmax = float(np.min(pos[:, 0])), float(np.max(pos[:, 0]))
+        ymin, ymax = float(np.min(pos[:, 1])), float(np.max(pos[:, 1]))
+        lu = (pos[:, 0] - xmin) / max(1.0, xmax - xmin)
+        lv = (pos[:, 1] - ymin) / max(1.0, ymax - ymin)
+        lm_uvs = np.clip(np.stack([lu, lv], axis=1), 0.0, 1.0).astype(np.float32)
+        colors = np.full((pos.shape[0], 4), 255, dtype=np.uint8)
+
+        self.smooth_meshes.append(SmoothMesh(
+            positions=pos,
+            normals=v_nrm,
+            uvs=uvs,
+            lm_uvs_norm=lm_uvs,
+            colors=colors,
+            tris=tris.astype(np.int32),
+            material=mat_r,
+            lm_patch_tiles=max(2, int(lm_patch_tiles)),
+            unlit=False,
+            alpha_blend=False,
+            haze_rgb=haze_rgb,
+            vertex_ao=ao_flat,
+            vertex_haze=v_haze,
+            sector_id=self.current_sector,
+        ))
+
+    def add_revolved_mesh(
+        self,
+        cx: float,
+        cy: float,
+        profile_rz: list[tuple[float, float]],
+        material: str,
+        segments: int = 24,
+        phi_start_deg: float = 0.0,
+        phi_end_deg: float = 360.0,
+        uv_scale: float = 128.0,
+        lm_patch_tiles: int = 6,
+        cap_bottom: bool = False,
+        cap_top: bool = False,
+        haze_mix: float = 0.0,
+        haze_rgb: tuple[int, int, int] = (196, 216, 238),
+    ) -> None:
+        """
+        Revolves an (r, z) profile smoothly from phi_start_deg to phi_end_deg around (cx, cy)
+        with smooth circumferential normals, crisp architectural crease splitting (>65 deg),
+        optional top/bottom caps, and clean single-triangle apex fans whenever r == 0.
+        """
+        mat_r = resolve_material(material)
+        if len(profile_rz) < 2 or segments < 3:
+            return
+
+        prof = [(max(0.0, float(r)), float(z)) for r, z in profile_rz]
+        # Filter consecutive duplicate profile vertices
+        dedup_prof = [prof[0]]
+        for r_v, z_v in prof[1:]:
+            if math.hypot(r_v - dedup_prof[-1][0], z_v - dedup_prof[-1][1]) > 1e-3:
+                dedup_prof.append((r_v, z_v))
+        if len(dedup_prof) < 2:
+            return
+
+        # Normalize profile direction so outward meridian normal is (+dz, -dr)
+        signed_vol = sum((dedup_prof[j][0] + dedup_prof[j + 1][0]) * (dedup_prof[j + 1][1] - dedup_prof[j][1]) for j in range(len(dedup_prof) - 1))
+        if signed_vol < -1e-4 or (abs(signed_vol) <= 1e-4 and dedup_prof[-1][1] < dedup_prof[0][1]):
+            dedup_prof.reverse()
+
+        p_lo = min(float(phi_start_deg), float(phi_end_deg))
+        p_hi = max(float(phi_start_deg), float(phi_end_deg))
+        if abs(p_hi - p_lo) < 1e-2:
+            return
+        n_seg = max(3, int(segments))
+        phis = np.linspace(math.radians(p_lo), math.radians(p_hi), n_seg + 1, dtype=np.float64)
+        cos_p = np.cos(phis)
+        sin_p = np.sin(phis)
+
+        # Precompute segment meridian outward normals (mr, mz) and cumulative profile arc-length
+        n_p = len(dedup_prof)
+        seg_mr = []
+        seg_mz = []
+        arc_s = [0.0]
+        for j in range(n_p - 1):
+            dr = dedup_prof[j + 1][0] - dedup_prof[j][0]
+            dz = dedup_prof[j + 1][1] - dedup_prof[j][1]
+            ln = math.hypot(dr, dz)
+            arc_s.append(arc_s[-1] + ln)
+            seg_mr.append(dz / max(ln, 1e-9))
+            seg_mz.append(-dr / max(ln, 1e-9))
+
+        total_arc = max(1.0, arc_s[-1])
+        r_ref = max(16.0, float(np.mean([p[0] for p in dedup_prof])))
+        inv_uv = 1.0 / max(1.0, float(uv_scale))
+
+        v_lo_body = 0.14 if (cap_bottom and dedup_prof[0][0] > 1e-2) else 0.0
+        v_hi_body = 0.86 if (cap_top and dedup_prof[-1][0] > 1e-2) else 1.0
+
+        pos_list: list[tuple[float, float, float]] = []
+        nrm_list: list[tuple[float, float, float]] = []
+        uv_list: list[tuple[float, float]] = []
+        lmuv_list: list[tuple[float, float]] = []
+        tri_list: list[tuple[int, int, int]] = []
+
+        # Build profile rings, splitting rings only at sharp >= 65 deg architectural creases
+        # Each segment j gets a bottom ring row_bot[j] and top ring row_top[j] of length (n_seg + 1)
+        prev_top_ring: Optional[list[int]] = None
+        for j in range(n_p - 1):
+            r0, z0 = dedup_prof[j]
+            r1, z1 = dedup_prof[j + 1]
+
+            # Smooth vs sharp meridian normal at j and j+1
+            if j > 0 and (seg_mr[j - 1] * seg_mr[j] + seg_mz[j - 1] * seg_mz[j]) > 0.42:
+                mr0 = 0.5 * (seg_mr[j - 1] + seg_mr[j])
+                mz0 = 0.5 * (seg_mz[j - 1] + seg_mz[j])
+                ln0 = math.hypot(mr0, mz0)
+                mr0, mz0 = mr0 / max(ln0, 1e-9), mz0 / max(ln0, 1e-9)
+                share_prev = True
+            else:
+                mr0, mz0 = seg_mr[j], seg_mz[j]
+                share_prev = False
+
+            if j + 1 < n_p - 1 and (seg_mr[j] * seg_mr[j + 1] + seg_mz[j] * seg_mz[j + 1]) > 0.42:
+                mr1 = 0.5 * (seg_mr[j] + seg_mr[j + 1])
+                mz1 = 0.5 * (seg_mz[j] + seg_mz[j + 1])
+                ln1 = math.hypot(mr1, mz1)
+                mr1, mz1 = mr1 / max(ln1, 1e-9), mz1 / max(ln1, 1e-9)
+            else:
+                mr1, mz1 = seg_mr[j], seg_mz[j]
+
+            lv0 = v_lo_body + (v_hi_body - v_lo_body) * (arc_s[j] / total_arc)
+            lv1 = v_lo_body + (v_hi_body - v_lo_body) * (arc_s[j + 1] / total_arc)
+
+            if share_prev and prev_top_ring is not None:
+                ring0 = prev_top_ring
+            else:
+                ring0 = []
+                for k in range(n_seg + 1):
+                    px = cx + r0 * float(cos_p[k])
+                    py = cy + r0 * float(sin_p[k])
+                    if r0 <= 1e-3:
+                        nx_v, ny_v, nz_v = 0.0, 0.0, (1.0 if mz0 >= 0.0 else -1.0)
+                    else:
+                        nx_v, ny_v, nz_v = mr0 * float(cos_p[k]), mr0 * float(sin_p[k]), mz0
+                    u_t = float(r_ref * (phis[k] - phis[0]) * inv_uv)
+                    v_t = float(-arc_s[j] * inv_uv)
+                    ring0.append(len(pos_list))
+                    pos_list.append((px, py, z0))
+                    nrm_list.append((nx_v, ny_v, nz_v))
+                    uv_list.append((u_t, v_t))
+                    lmuv_list.append((k / n_seg, lv0))
+
+            ring1 = []
+            for k in range(n_seg + 1):
+                px = cx + r1 * float(cos_p[k])
+                py = cy + r1 * float(sin_p[k])
+                if r1 <= 1e-3:
+                    nx_v, ny_v, nz_v = 0.0, 0.0, (1.0 if mz1 >= 0.0 else -1.0)
+                else:
+                    nx_v, ny_v, nz_v = mr1 * float(cos_p[k]), mr1 * float(sin_p[k]), mz1
+                u_t = float(r_ref * (phis[k] - phis[0]) * inv_uv)
+                v_t = float(-arc_s[j + 1] * inv_uv)
+                ring1.append(len(pos_list))
+                pos_list.append((px, py, z1))
+                nrm_list.append((nx_v, ny_v, nz_v))
+                uv_list.append((u_t, v_t))
+                lmuv_list.append((k / n_seg, lv1))
+
+            prev_top_ring = ring1
+
+            if r0 <= 1e-3 and r1 <= 1e-3:
+                continue
+            elif r0 <= 1e-3:
+                # Bottom apex fan: 1 non-degenerate triangle per angular step
+                for k in range(n_seg):
+                    tri_list.append((ring0[k], ring1[k + 1], ring1[k]))
+            elif r1 <= 1e-3:
+                # Top apex fan: 1 non-degenerate triangle per angular step
+                for k in range(n_seg):
+                    tri_list.append((ring0[k], ring0[k + 1], ring1[k]))
+            else:
+                for k in range(n_seg):
+                    tri_list.append((ring0[k], ring0[k + 1], ring1[k + 1]))
+                    tri_list.append((ring0[k], ring1[k + 1], ring1[k]))
+
+        # Optional bottom disk cap (-Z normal)
+        if cap_bottom and dedup_prof[0][0] > 1e-2:
+            rb, zb = dedup_prof[0]
+            c_idx = len(pos_list)
+            pos_list.append((cx, cy, zb))
+            nrm_list.append((0.0, 0.0, -1.0))
+            uv_list.append((0.0, 0.0))
+            lmuv_list.append((0.5, 0.0))
+            cap_ring = []
+            for k in range(n_seg + 1):
+                px = cx + rb * float(cos_p[k])
+                py = cy + rb * float(sin_p[k])
+                cap_ring.append(len(pos_list))
+                pos_list.append((px, py, zb))
+                nrm_list.append((0.0, 0.0, -1.0))
+                uv_list.append(((px - cx) * inv_uv, -(py - cy) * inv_uv))
+                lmuv_list.append((k / n_seg, 0.09))
+            for k in range(n_seg):
+                tri_list.append((c_idx, cap_ring[k + 1], cap_ring[k]))
+
+        # Optional top disk cap (+Z normal)
+        if cap_top and dedup_prof[-1][0] > 1e-2:
+            rt, zt = dedup_prof[-1]
+            c_idx = len(pos_list)
+            pos_list.append((cx, cy, zt))
+            nrm_list.append((0.0, 0.0, 1.0))
+            uv_list.append((0.0, 0.0))
+            lmuv_list.append((0.5, 1.0))
+            cap_ring = []
+            for k in range(n_seg + 1):
+                px = cx + rt * float(cos_p[k])
+                py = cy + rt * float(sin_p[k])
+                cap_ring.append(len(pos_list))
+                pos_list.append((px, py, zt))
+                nrm_list.append((0.0, 0.0, 1.0))
+                uv_list.append(((px - cx) * inv_uv, -(py - cy) * inv_uv))
+                lmuv_list.append((k / n_seg, 0.91))
+            for k in range(n_seg):
+                tri_list.append((c_idx, cap_ring[k], cap_ring[k + 1]))
+
+        if not tri_list:
+            return
+
+        v_cnt = len(pos_list)
+        hz = float(np.clip(haze_mix, 0.0, 1.0))
+        self.smooth_meshes.append(SmoothMesh(
+            positions=np.asarray(pos_list, dtype=np.float32),
+            normals=np.asarray(nrm_list, dtype=np.float32),
+            uvs=np.asarray(uv_list, dtype=np.float32),
+            lm_uvs_norm=np.clip(np.asarray(lmuv_list, dtype=np.float32), 0.0, 1.0),
+            colors=np.full((v_cnt, 4), 255, dtype=np.uint8),
+            tris=np.asarray(tri_list, dtype=np.int32),
+            material=mat_r,
+            lm_patch_tiles=max(2, int(lm_patch_tiles)),
+            unlit=False,
+            alpha_blend=False,
+            haze_rgb=haze_rgb,
+            vertex_ao=np.ones(v_cnt, dtype=np.float32),
+            vertex_haze=np.full(v_cnt, hz, dtype=np.float32),
+            sector_id=self.current_sector,
+        ))
+
+    def add_rotated_building(
+        self,
+        cx: float,
+        cy: float,
+        z0: float,
+        length: float,
+        depth: float,
+        h_wall: float,
+        h_roof: float,
+        yaw_deg: float,
+        mat_wall: str,
+        mat_roof: str,
+        mat_trim: str = "budavar_trim_limestone",
+        roof_type: str = "hipped",
+        courtyard: bool = False,
+        haze_mix: float = 0.0,
+        haze_rgb: tuple[int, int, int] = (196, 216, 238),
+    ) -> None:
+        """
+        Builds a non-colliding arbitrary-yaw 3D historic Budapest block using crisp per-face SmoothMesh groups:
+        - Outer facade walls + overhanging limestone cornice + 'hipped', 'mansard', or 'gable' 3D roof
+        - When courtyard=True and length >= 150, depth >= 130: builds an authentic hollow 4-wing
+          Pest/Buda 'udvaros berhaz' courtyard ring with inner courtyard walls, cornice & inner roof slopes!
+        """
+        mat_wall_r = resolve_material(mat_wall)
+        mat_roof_r = resolve_material(mat_roof)
+        mat_trim_r = resolve_material(mat_trim)
+        if length <= 4.0 or depth <= 4.0 or h_wall <= 4.0:
+            return
+
+        yaw_rad = math.radians(float(yaw_deg))
+        cs, sn = math.cos(yaw_rad), math.sin(yaw_rad)
+        origin = np.array([float(cx), float(cy), float(z0)], dtype=np.float64)
+        ux = np.array([cs, sn, 0.0], dtype=np.float64)
+        uy = np.array([-sn, cs, 0.0], dtype=np.float64)
+        uz = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+
+        def lp(lx: float, ly: float, lz: float) -> np.ndarray:
+            return origin + lx * ux + ly * uy + lz * uz
+
+        # Collect crisp polygons (3 or 4 vertices in CCW order seen from outside) per material
+        faces_by_mat: dict[str, list[tuple[list[np.ndarray], float]]] = {}
+
+        def add_poly(mat_name: str, pts_local: list[tuple[float, float, float]], uv_sc: float = 128.0):
+            wpts = [lp(px, py, pz) for px, py, pz in pts_local]
+            if len(wpts) >= 3:
+                cr = np.cross(wpts[1] - wpts[0], wpts[2] - wpts[0])
+                if float(np.dot(cr, cr)) <= 1e-3:
+                    return
+                faces_by_mat.setdefault(mat_name, []).append((wpts, uv_sc))
+
+        hx = 0.5 * float(length)
+        hy = 0.5 * float(depth)
+        cornice_h = min(10.0, max(4.0, 0.07 * float(h_wall)))
+        zw0 = 0.0
+        zw1 = max(2.0, float(h_wall) - cornice_h)
+        zc1 = float(h_wall)
+        hr = max(4.0, float(h_roof))
+        ov = min(6.0, max(2.5, 0.025 * min(float(length), float(depth))))
+        rtype = roof_type.lower().strip()
+
+        def emit_outer_box_walls(ax: float, ay: float, za: float, zb: float, mat_n: str, uv_s: float):
+            # 4 outward-facing vertical quads (CCW seen from outside)
+            add_poly(mat_n, [(-ax, -ay, za), ( ax, -ay, za), ( ax, -ay, zb), (-ax, -ay, zb)], uv_s)  # -Y
+            add_poly(mat_n, [( ax,  ay, za), (-ax,  ay, za), (-ax,  ay, zb), ( ax,  ay, zb)], uv_s)  # +Y
+            add_poly(mat_n, [(-ax,  ay, za), (-ax, -ay, za), (-ax, -ay, zb), (-ax,  ay, zb)], uv_s)  # -X
+            add_poly(mat_n, [( ax, -ay, za), ( ax,  ay, za), ( ax,  ay, zb), ( ax, -ay, zb)], uv_s)  # +X
+
+        def emit_inner_courtyard_walls(ix: float, iy: float, za: float, zb: float, mat_n: str, uv_s: float):
+            # 4 inward-facing vertical quads surrounding courtyard [-ix..+ix, -iy..+iy]
+            add_poly(mat_n, [( ix, -iy, za), (-ix, -iy, za), (-ix, -iy, zb), ( ix, -iy, zb)], uv_s)  # south wing inner (+Y normal)
+            add_poly(mat_n, [(-ix,  iy, za), ( ix,  iy, za), ( ix,  iy, zb), (-ix,  iy, zb)], uv_s)  # north wing inner (-Y normal)
+            add_poly(mat_n, [(-ix, -iy, za), (-ix,  iy, za), (-ix,  iy, zb), (-ix, -iy, zb)], uv_s)  # west wing inner (+X normal)
+            add_poly(mat_n, [( ix,  iy, za), ( ix, -iy, za), ( ix, -iy, zb), ( ix,  iy, zb)], uv_s)  # east wing inner (-X normal)
+
+        def emit_soffit_ring(in_x: float, in_y: float, out_x: float, out_y: float, z_lvl: float, mat_n: str):
+            # Downward-facing (-Z normal) overhang soffit between inner & outer rectangles
+            add_poly(mat_n, [(-out_x, -out_y, z_lvl), (-in_x, -in_y, z_lvl), ( in_x, -in_y, z_lvl), ( out_x, -out_y, z_lvl)], 64.0)
+            add_poly(mat_n, [( out_x,  out_y, z_lvl), ( in_x,  in_y, z_lvl), (-in_x,  in_y, z_lvl), (-out_x,  out_y, z_lvl)], 64.0)
+            add_poly(mat_n, [(-out_x,  out_y, z_lvl), (-in_x,  in_y, z_lvl), (-in_x, -in_y, z_lvl), (-out_x, -out_y, z_lvl)], 64.0)
+            add_poly(mat_n, [( out_x, -out_y, z_lvl), ( in_x, -in_y, z_lvl), ( in_x,  in_y, z_lvl), ( out_x,  out_y, z_lvl)], 64.0)
+
+        is_courtyard = bool(courtyard and length >= 150.0 and depth >= 130.0)
+        rx_out = hx + ov
+        ry_out = hy + ov
+
+        if is_courtyard:
+            wing_w = min(0.30 * min(float(length), float(depth)), 72.0)
+            wing_w = max(32.0, wing_w)
+            ix = max(24.0, hx - wing_w)
+            iy = max(20.0, hy - wing_w)
+            ov_in = min(ov, 0.22 * min(ix, iy))
+            rx_in = ix - ov_in
+            ry_in = iy - ov_in
+
+            emit_outer_box_walls(hx, hy, zw0, zw1, mat_wall_r, 128.0)
+            emit_inner_courtyard_walls(ix, iy, zw0, zw1, mat_wall_r, 128.0)
+
+            emit_outer_box_walls(rx_out, ry_out, zw1, zc1, mat_trim_r, 64.0)
+            emit_soffit_ring(hx, hy, rx_out, ry_out, zw1, mat_trim_r)
+            emit_inner_courtyard_walls(rx_in, ry_in, zw1, zc1, mat_trim_r, 64.0)
+            emit_soffit_ring(rx_in, ry_in, ix, iy, zw1, mat_trim_r)
+
+            # Mitered 4-wing ridge centerline rectangle
+            rx_mid = 0.5 * (rx_out + rx_in)
+            ry_mid = 0.5 * (ry_out + ry_in)
+            zr_top = zc1 + hr
+
+            if rtype == "mansard":
+                zk = zc1 + 0.68 * hr
+                kx_o = rx_out - 0.38 * (rx_out - rx_mid)
+                ky_o = ry_out - 0.38 * (ry_out - ry_mid)
+                kx_i = rx_in + 0.38 * (rx_mid - rx_in)
+                ky_i = ry_in + 0.38 * (ry_mid - ry_in)
+                # Outer lower steep mansard + upper crown
+                add_poly(mat_roof_r, [(-rx_out, -ry_out, zc1), ( rx_out, -ry_out, zc1), ( kx_o, -ky_o, zk), (-kx_o, -ky_o, zk)], 128.0)
+                add_poly(mat_roof_r, [( rx_out,  ry_out, zc1), (-rx_out,  ry_out, zc1), (-kx_o,  ky_o, zk), ( kx_o,  ky_o, zk)], 128.0)
+                add_poly(mat_roof_r, [(-rx_out,  ry_out, zc1), (-rx_out, -ry_out, zc1), (-kx_o, -ky_o, zk), (-kx_o,  ky_o, zk)], 128.0)
+                add_poly(mat_roof_r, [( rx_out, -ry_out, zc1), ( rx_out,  ry_out, zc1), ( kx_o,  ky_o, zk), ( kx_o, -ky_o, zk)], 128.0)
+                add_poly(mat_roof_r, [(-kx_o, -ky_o, zk), ( kx_o, -ky_o, zk), ( rx_mid, -ry_mid, zr_top), (-rx_mid, -ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [( kx_o,  ky_o, zk), (-kx_o,  ky_o, zk), (-rx_mid,  ry_mid, zr_top), ( rx_mid,  ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [(-kx_o,  ky_o, zk), (-kx_o, -ky_o, zk), (-rx_mid, -ry_mid, zr_top), (-rx_mid,  ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [( kx_o, -ky_o, zk), ( kx_o,  ky_o, zk), ( rx_mid,  ry_mid, zr_top), ( rx_mid, -ry_mid, zr_top)], 128.0)
+                # Inner courtyard lower steep mansard + upper crown
+                add_poly(mat_roof_r, [( rx_in, -ry_in, zc1), (-rx_in, -ry_in, zc1), (-kx_i, -ky_i, zk), ( kx_i, -ky_i, zk)], 128.0)
+                add_poly(mat_roof_r, [(-rx_in,  ry_in, zc1), ( rx_in,  ry_in, zc1), ( kx_i,  ky_i, zk), (-kx_i,  ky_i, zk)], 128.0)
+                add_poly(mat_roof_r, [(-rx_in, -ry_in, zc1), (-rx_in,  ry_in, zc1), (-kx_i,  ky_i, zk), (-kx_i, -ky_i, zk)], 128.0)
+                add_poly(mat_roof_r, [( rx_in,  ry_in, zc1), ( rx_in, -ry_in, zc1), ( kx_i, -ky_i, zk), ( kx_i,  ky_i, zk)], 128.0)
+                add_poly(mat_roof_r, [( kx_i, -ky_i, zk), (-kx_i, -ky_i, zk), (-rx_mid, -ry_mid, zr_top), ( rx_mid, -ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [(-kx_i,  ky_i, zk), ( kx_i,  ky_i, zk), ( rx_mid,  ry_mid, zr_top), (-rx_mid,  ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [(-kx_i, -ky_i, zk), (-kx_i,  ky_i, zk), (-rx_mid,  ry_mid, zr_top), (-rx_mid, -ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [( kx_i,  ky_i, zk), ( kx_i, -ky_i, zk), ( rx_mid, -ry_mid, zr_top), ( rx_mid,  ry_mid, zr_top)], 128.0)
+            else:
+                # 4 outer slopes + 4 inner courtyard slopes meeting along the mitered ridge ring
+                add_poly(mat_roof_r, [(-rx_out, -ry_out, zc1), ( rx_out, -ry_out, zc1), ( rx_mid, -ry_mid, zr_top), (-rx_mid, -ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [( rx_out,  ry_out, zc1), (-rx_out,  ry_out, zc1), (-rx_mid,  ry_mid, zr_top), ( rx_mid,  ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [(-rx_out,  ry_out, zc1), (-rx_out, -ry_out, zc1), (-rx_mid, -ry_mid, zr_top), (-rx_mid,  ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [( rx_out, -ry_out, zc1), ( rx_out,  ry_out, zc1), ( rx_mid,  ry_mid, zr_top), ( rx_mid, -ry_mid, zr_top)], 128.0)
+
+                add_poly(mat_roof_r, [( rx_in, -ry_in, zc1), (-rx_in, -ry_in, zc1), (-rx_mid, -ry_mid, zr_top), ( rx_mid, -ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [(-rx_in,  ry_in, zc1), ( rx_in,  ry_in, zc1), ( rx_mid,  ry_mid, zr_top), (-rx_mid,  ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [(-rx_in, -ry_in, zc1), (-rx_in,  ry_in, zc1), (-rx_mid,  ry_mid, zr_top), (-rx_mid, -ry_mid, zr_top)], 128.0)
+                add_poly(mat_roof_r, [( rx_in,  ry_in, zc1), ( rx_in, -ry_in, zc1), ( rx_mid, -ry_mid, zr_top), ( rx_mid,  ry_mid, zr_top)], 128.0)
+        else:
+            emit_outer_box_walls(hx, hy, zw0, zw1, mat_wall_r, 128.0)
+            emit_outer_box_walls(rx_out, ry_out, zw1, zc1, mat_trim_r, 64.0)
+            emit_soffit_ring(hx, hy, rx_out, ry_out, zw1, mat_trim_r)
+            zr_top = zc1 + hr
+
+            def emit_hipped_crown(bx: float, by: float, z_base: float, z_peak: float):
+                if bx >= by:
+                    rh = max(0.0, bx - 0.85 * by)
+                    if rh > 1.0:
+                        add_poly(mat_roof_r, [(-bx, -by, z_base), ( bx, -by, z_base), ( rh, 0.0, z_peak), (-rh, 0.0, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [( bx,  by, z_base), (-bx,  by, z_base), (-rh, 0.0, z_peak), ( rh, 0.0, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [(-bx,  by, z_base), (-bx, -by, z_base), (-rh, 0.0, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [( bx, -by, z_base), ( bx,  by, z_base), ( rh, 0.0, z_peak)], 128.0)
+                    else:
+                        add_poly(mat_roof_r, [(-bx, -by, z_base), ( bx, -by, z_base), (0.0, 0.0, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [( bx,  by, z_base), (-bx,  by, z_base), (0.0, 0.0, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [(-bx,  by, z_base), (-bx, -by, z_base), (0.0, 0.0, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [( bx, -by, z_base), ( bx,  by, z_base), (0.0, 0.0, z_peak)], 128.0)
+                else:
+                    rh = max(0.0, by - 0.85 * bx)
+                    if rh > 1.0:
+                        add_poly(mat_roof_r, [(-bx,  by, z_base), (-bx, -by, z_base), (0.0, -rh, z_peak), (0.0,  rh, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [( bx, -by, z_base), ( bx,  by, z_base), (0.0,  rh, z_peak), (0.0, -rh, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [(-bx, -by, z_base), ( bx, -by, z_base), (0.0, -rh, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [( bx,  by, z_base), (-bx,  by, z_base), (0.0,  rh, z_peak)], 128.0)
+                    else:
+                        add_poly(mat_roof_r, [(-bx, -by, z_base), ( bx, -by, z_base), (0.0, 0.0, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [( bx,  by, z_base), (-bx,  by, z_base), (0.0, 0.0, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [(-bx,  by, z_base), (-bx, -by, z_base), (0.0, 0.0, z_peak)], 128.0)
+                        add_poly(mat_roof_r, [( bx, -by, z_base), ( bx,  by, z_base), (0.0, 0.0, z_peak)], 128.0)
+
+            if rtype == "mansard":
+                zk = zc1 + 0.68 * hr
+                in_x = min(0.25 * rx_out, 0.65 * hr)
+                in_y = min(0.25 * ry_out, 0.65 * hr)
+                kx = max(4.0, rx_out - in_x)
+                ky = max(4.0, ry_out - in_y)
+                add_poly(mat_roof_r, [(-rx_out, -ry_out, zc1), ( rx_out, -ry_out, zc1), ( kx, -ky, zk), (-kx, -ky, zk)], 128.0)
+                add_poly(mat_roof_r, [( rx_out,  ry_out, zc1), (-rx_out,  ry_out, zc1), (-kx,  ky, zk), ( kx,  ky, zk)], 128.0)
+                add_poly(mat_roof_r, [(-rx_out,  ry_out, zc1), (-rx_out, -ry_out, zc1), (-kx, -ky, zk), (-kx,  ky, zk)], 128.0)
+                add_poly(mat_roof_r, [( rx_out, -ry_out, zc1), ( rx_out,  ry_out, zc1), ( kx,  ky, zk), ( kx, -ky, zk)], 128.0)
+                emit_hipped_crown(kx, ky, zk, zr_top)
+            elif rtype == "gable":
+                if rx_out >= ry_out:
+                    add_poly(mat_roof_r, [(-rx_out, -ry_out, zc1), ( rx_out, -ry_out, zc1), ( rx_out, 0.0, zr_top), (-rx_out, 0.0, zr_top)], 128.0)
+                    add_poly(mat_roof_r, [( rx_out,  ry_out, zc1), (-rx_out,  ry_out, zc1), (-rx_out, 0.0, zr_top), ( rx_out, 0.0, zr_top)], 128.0)
+                    add_poly(mat_wall_r, [(-rx_out,  ry_out, zc1), (-rx_out, -ry_out, zc1), (-rx_out, 0.0, zr_top)], 128.0)
+                    add_poly(mat_wall_r, [( rx_out, -ry_out, zc1), ( rx_out,  ry_out, zc1), ( rx_out, 0.0, zr_top)], 128.0)
+                else:
+                    add_poly(mat_roof_r, [(-rx_out,  ry_out, zc1), (-rx_out, -ry_out, zc1), (0.0, -ry_out, zr_top), (0.0,  ry_out, zr_top)], 128.0)
+                    add_poly(mat_roof_r, [( rx_out, -ry_out, zc1), ( rx_out,  ry_out, zc1), (0.0,  ry_out, zr_top), (0.0, -ry_out, zr_top)], 128.0)
+                    add_poly(mat_wall_r, [(-rx_out, -ry_out, zc1), ( rx_out, -ry_out, zc1), (0.0, -ry_out, zr_top)], 128.0)
+                    add_poly(mat_wall_r, [( rx_out,  ry_out, zc1), (-rx_out,  ry_out, zc1), (0.0,  ry_out, zr_top)], 128.0)
+            else:
+                emit_hipped_crown(rx_out, ry_out, zc1, zr_top)
+
+        hz = float(np.clip(haze_mix, 0.0, 1.0))
+        for mname, plist in faces_by_mat.items():
+            n_faces = len(plist)
+            if n_faces == 0:
+                continue
+            grid_g = max(1, int(math.ceil(math.sqrt(n_faces))))
+            patch_k = 4 if mname == mat_trim_r else (6 if n_faces <= 9 else 8)
+            pos_l: list[np.ndarray] = []
+            nrm_l: list[np.ndarray] = []
+            uv_l: list[tuple[float, float]] = []
+            lmuv_l: list[tuple[float, float]] = []
+            tri_l: list[tuple[int, int, int]] = []
+
+            for f_i, (wpts, uv_sc) in enumerate(plist):
+                cr = np.cross(wpts[1] - wpts[0], wpts[2] - wpts[0])
+                n_len = float(np.linalg.norm(cr))
+                if n_len <= 1e-5:
+                    continue
+                fn = cr / n_len
+                # Face-aligned tangent frame so facade bricks & roof tiles align horizontally with rotated eaves
+                e_horiz = wpts[1] - wpts[0]
+                eh_len = float(np.linalg.norm(e_horiz))
+                t_f = (e_horiz / eh_len) if eh_len > 1e-5 else self._tangent_basis(tuple(fn))[1].astype(np.float64)
+                b_f = np.cross(fn, t_f)
+                bf_len = float(np.linalg.norm(b_f))
+                b_f = (b_f / bf_len) if bf_len > 1e-5 else np.array([0.0, 0.0, 1.0], dtype=np.float64)
+
+                cg = f_i % grid_g
+                rg = f_i // grid_g
+                cu0 = (cg + 0.16) / grid_g
+                cu1 = (cg + 0.84) / grid_g
+                cv0 = (rg + 0.16) / grid_g
+                cv1 = (rg + 0.84) / grid_g
+                cell_luvs = (
+                    [(cu0, cv0), (cu1, cv0), (cu1, cv1), (cu0, cv1)]
+                    if len(wpts) == 4
+                    else [(cu0, cv0), (cu1, cv0), (0.5 * (cu0 + cu1), cv1)]
+                )
+
+                base = len(pos_l)
+                p_ref = wpts[0]
+                for vi_p, wp in enumerate(wpts):
+                    dp = wp - p_ref
+                    pos_l.append(wp)
+                    nrm_l.append(fn)
+                    uv_l.append((float(np.dot(dp, t_f) / uv_sc), float(-np.dot(dp, b_f) / uv_sc)))
+                    lmuv_l.append(cell_luvs[vi_p])
+
+                if len(wpts) == 4:
+                    tri_l.append((base, base + 1, base + 2))
+                    tri_l.append((base, base + 2, base + 3))
+                else:
+                    tri_l.append((base, base + 1, base + 2))
+
+            if not tri_l:
+                continue
+            vc = len(pos_l)
+            self.smooth_meshes.append(SmoothMesh(
+                positions=np.asarray(pos_l, dtype=np.float32),
+                normals=np.asarray(nrm_l, dtype=np.float32),
+                uvs=np.asarray(uv_l, dtype=np.float32),
+                lm_uvs_norm=np.clip(np.asarray(lmuv_l, dtype=np.float32), 0.0, 1.0),
+                colors=np.full((vc, 4), 255, dtype=np.uint8),
+                tris=np.asarray(tri_l, dtype=np.int32),
+                material=mname,
+                lm_patch_tiles=patch_k,
+                unlit=False,
+                alpha_blend=False,
+                haze_rgb=haze_rgb,
+                vertex_ao=np.ones(vc, dtype=np.float32),
+                vertex_haze=np.full(vc, hz, dtype=np.float32),
+                sector_id=self.current_sector,
+            ))
+
+    def add_ribbon_extrusion(
+        self,
+        centerline_xyz: list[tuple[float, float, float]],
+        width: float,
+        height: float,
+        material: str,
+        uv_scale: float = 128.0,
+        lm_patch_tiles: int = 4,
+        haze_mix: float = 0.0,
+        haze_rgb: tuple[int, int, int] = (196, 216, 238),
+    ) -> None:
+        """
+        Extrudes a smooth continuous 3D rectangular tube (width x height) along centerline_xyz
+        with end caps — ideal for parabolic suspension chains, curved arch trusses & stone embankments.
+        """
+        mat_r = resolve_material(material)
+        if len(centerline_xyz) < 2 or width <= 1e-3 or height <= 1e-3:
+            return
+
+        pts_dedup = [np.array(centerline_xyz[0], dtype=np.float64)]
+        for pt in centerline_xyz[1:]:
+            p_arr = np.array(pt, dtype=np.float64)
+            if float(np.linalg.norm(p_arr - pts_dedup[-1])) > 1e-2:
+                pts_dedup.append(p_arr)
+        if len(pts_dedup) < 2:
+            return
+
+        pts = np.stack(pts_dedup, axis=0)
+        n_pts = pts.shape[0]
+        tangents = np.zeros_like(pts)
+        arc = np.zeros(n_pts, dtype=np.float64)
+        for i in range(n_pts):
+            if i > 0:
+                arc[i] = arc[i - 1] + float(np.linalg.norm(pts[i] - pts[i - 1]))
+            if i == 0:
+                d = pts[1] - pts[0]
+            elif i == n_pts - 1:
+                d = pts[-1] - pts[-2]
+            else:
+                d0 = pts[i] - pts[i - 1]
+                d1 = pts[i + 1] - pts[i]
+                d = d0 / max(float(np.linalg.norm(d0)), 1e-9) + d1 / max(float(np.linalg.norm(d1)), 1e-9)
+            ln = float(np.linalg.norm(d))
+            tangents[i] = d / max(ln, 1e-9)
+
+        world_up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        rights = np.zeros_like(pts)
+        ups = np.zeros_like(pts)
+        for i in range(n_pts):
+            rc = np.cross(tangents[i], world_up)
+            rc_len = float(np.linalg.norm(rc))
+            if rc_len > 1e-3:
+                r_vec = rc / rc_len
+            else:
+                prev_r = rights[i - 1] if i > 0 else np.array([1.0, 0.0, 0.0], dtype=np.float64)
+                rc = prev_r - np.dot(prev_r, tangents[i]) * tangents[i]
+                r_vec = rc / max(float(np.linalg.norm(rc)), 1e-9)
+            if i > 0 and float(np.dot(r_vec, rights[i - 1])) < 0.0:
+                r_vec = -r_vec
+            u_vec = np.cross(r_vec, tangents[i])
+            u_vec /= max(float(np.linalg.norm(u_vec)), 1e-9)
+            rights[i] = r_vec
+            ups[i] = u_vec
+
+        hw = 0.5 * float(width)
+        hh = 0.5 * float(height)
+        c_bl = pts - hw * rights - hh * ups
+        c_br = pts + hw * rights - hh * ups
+        c_tr = pts + hw * rights + hh * ups
+        c_tl = pts - hw * rights + hh * ups
+
+        tot_len = max(1.0, float(arc[-1]))
+        inv_uv = 1.0 / max(1.0, float(uv_scale))
+
+        pos_l: list[np.ndarray] = []
+        nrm_l: list[np.ndarray] = []
+        uv_l: list[tuple[float, float]] = []
+        lmuv_l: list[tuple[float, float]] = []
+        tri_l: list[tuple[int, int, int]] = []
+
+        # 4 continuous longitudinal tube faces (Top +U, Bottom -U, Right +R, Left -R)
+        strips = [
+            (c_tl, c_tr,  ups,    float(width),  0.00, 0.18),  # Top (+U)
+            (c_br, c_bl, -ups,    float(width),  0.22, 0.40),  # Bottom (-U)
+            (c_tr, c_br,  rights, float(height), 0.44, 0.62),  # Right (+R)
+            (c_bl, c_tl, -rights, float(height), 0.66, 0.84),  # Left (-R)
+        ]
+        for e_a, e_b, n_arr, cross_span, lv_a, lv_b in strips:
+            base = len(pos_l)
+            for i in range(n_pts):
+                u_tex = float(arc[i] * inv_uv)
+                lu = float(arc[i] / tot_len)
+                pos_l.append(e_a[i])
+                nrm_l.append(n_arr[i])
+                uv_l.append((u_tex, 0.0))
+                lmuv_l.append((lu, lv_a))
+
+                pos_l.append(e_b[i])
+                nrm_l.append(n_arr[i])
+                uv_l.append((u_tex, float(cross_span * inv_uv)))
+                lmuv_l.append((lu, lv_b))
+            for i in range(n_pts - 1):
+                i0 = base + 2 * i
+                i1 = base + 2 * i + 1
+                i2 = base + 2 * (i + 1) + 1
+                i3 = base + 2 * (i + 1)
+                tri_l.append((i0, i1, i2))
+                tri_l.append((i0, i2, i3))
+
+        # Start cap (-T[0]) & End cap (+T[-1])
+        caps = [
+            ([c_bl[0], c_br[0], c_tr[0], c_tl[0]], -tangents[0], 0.02, 0.44),
+            ([c_br[-1], c_bl[-1], c_tl[-1], c_tr[-1]], tangents[-1], 0.56, 0.98),
+        ]
+        for cpts, cnrm, lu0, lu1 in caps:
+            base = len(pos_l)
+            cap_uvs = [(0.0, 0.0), (float(width * inv_uv), 0.0), (float(width * inv_uv), float(-height * inv_uv)), (0.0, float(-height * inv_uv))]
+            cap_luvs = [(lu0, 0.88), (lu1, 0.88), (lu1, 1.00), (lu0, 1.00)]
+            for k in range(4):
+                pos_l.append(cpts[k])
+                nrm_l.append(cnrm)
+                uv_l.append(cap_uvs[k])
+                lmuv_l.append(cap_luvs[k])
+            tri_l.append((base, base + 1, base + 2))
+            tri_l.append((base, base + 2, base + 3))
+
+        vc = len(pos_l)
+        hz = float(np.clip(haze_mix, 0.0, 1.0))
+        self.smooth_meshes.append(SmoothMesh(
+            positions=np.asarray(pos_l, dtype=np.float32),
+            normals=np.asarray(nrm_l, dtype=np.float32),
+            uvs=np.asarray(uv_l, dtype=np.float32),
+            lm_uvs_norm=np.clip(np.asarray(lmuv_l, dtype=np.float32), 0.0, 1.0),
+            colors=np.full((vc, 4), 255, dtype=np.uint8),
+            tris=np.asarray(tri_l, dtype=np.int32),
+            material=mat_r,
+            lm_patch_tiles=max(2, int(lm_patch_tiles)),
+            unlit=False,
+            alpha_blend=False,
+            haze_rgb=haze_rgb,
+            vertex_ao=np.ones(vc, dtype=np.float32),
+            vertex_haze=np.full(vc, hz, dtype=np.float32),
+            sector_id=self.current_sector,
+        ))
+
+    def add_cylindrical_horizon_ring(
+        self,
+        radius: float = 4450.0,
+        z_bottom: float = -440.0,
+        z_top: float = 760.0,
+        segments: int = 64,
+        vista_materials: tuple[str, str, str, str] = (
+            "budavar_vista_east",
+            "budavar_vista_south",
+            "budavar_vista_west",
+            "budavar_vista_north",
+        ),
+    ) -> None:
+        """
+        Builds a 64-segment smooth inward-facing cylindrical horizon backdrop starting at +45 deg
+        going clockwise: East (+45..-45) -> South (-45..-135) -> West (-135..-225) -> North (-225..-315),
+        with segments // 4 panels per cardinal vista, UVs [k/per_q .. (k+1)/per_q] x [0.0 .. 1.0]
+        (v=0 at z_top, v=1 at z_bottom), unlit=True, alpha_blend=True, lm_patch_tiles=4.
+        """
+        assert len(vista_materials) == 4 and radius > 10.0 and z_top > z_bottom
+        per_q = max(1, int(segments) // 4)
+        rad_f = float(radius)
+        zb = float(z_bottom)
+        zt = float(z_top)
+
+        for q in range(4):
+            mat_r = resolve_material(vista_materials[q])
+            phi_q0 = 45.0 - 90.0 * q
+            phi_q1 = 45.0 - 90.0 * (q + 1)
+
+            pos_l: list[tuple[float, float, float]] = []
+            nrm_l: list[tuple[float, float, float]] = []
+            uv_l: list[tuple[float, float]] = []
+            tri_l: list[tuple[int, int, int]] = []
+
+            for k in range(per_q + 1):
+                frac = k / per_q
+                phi = math.radians(phi_q0 + (phi_q1 - phi_q0) * frac)
+                cp = math.cos(phi)
+                sp = math.sin(phi)
+                px = rad_f * cp
+                py = rad_f * sp
+                # Smooth inward-facing radial normal pointing toward map center (0, 0)
+                nx_v = -cp
+                ny_v = -sp
+
+                # Bottom vertex (v = 1.0) & Top vertex (v = 0.0)
+                pos_l.append((px, py, zb))
+                nrm_l.append((nx_v, ny_v, 0.0))
+                uv_l.append((frac, 1.0))
+
+                pos_l.append((px, py, zt))
+                nrm_l.append((nx_v, ny_v, 0.0))
+                uv_l.append((frac, 0.0))
+
+            for k in range(per_q):
+                bl = 2 * k
+                tl = 2 * k + 1
+                br = 2 * (k + 1)
+                tr = 2 * (k + 1) + 1
+                # CCW seen from map center along inward normal (-cos phi, -sin phi, 0)
+                tri_l.append((bl, br, tr))
+                tri_l.append((bl, tr, tl))
+
+            vc = len(pos_l)
+            uv_arr = np.asarray(uv_l, dtype=np.float32)
+            self.smooth_meshes.append(SmoothMesh(
+                positions=np.asarray(pos_l, dtype=np.float32),
+                normals=np.asarray(nrm_l, dtype=np.float32),
+                uvs=uv_arr,
+                lm_uvs_norm=np.clip(uv_arr.copy(), 0.0, 1.0),
+                colors=np.full((vc, 4), 255, dtype=np.uint8),
+                tris=np.asarray(tri_l, dtype=np.int32),
+                material=mat_r,
+                lm_patch_tiles=4,
+                unlit=True,
+                alpha_blend=True,
+                sector_id=self.current_sector,
+            ))
 
     @staticmethod
     def _tangent_basis(normal: tuple[float, float, float]):
@@ -886,7 +1853,28 @@ class CoD2MapBuilder:
             else:
                 tile_jobs.append((f, lid, gx, gy))
 
+        # v1.4: Shelf-pack one contiguous KxK tile patch per SmoothMesh, starting on the next free tile row
+        smooth_alloc: list[tuple[int, int, int, int]] = []  # (page, gx0, gy0, K)
+        cur_page = lit_slot // TILES_PER_PAGE
+        cur_y = (lit_slot % TILES_PER_PAGE + GRID - 1) // GRID
+        cur_x = 0
+        shelf_h = 0
+        for sm in self.smooth_meshes:
+            K = int(max(1, min(32, sm.lm_patch_tiles)))
+            if cur_x + K > GRID:
+                cur_x = 0
+                cur_y += shelf_h
+                shelf_h = 0
+            if cur_y + K > GRID:
+                cur_page += 1
+                cur_x, cur_y, shelf_h = 0, 0, 0
+            smooth_alloc.append((cur_page, cur_x, cur_y, K))
+            cur_x += K
+            shelf_h = max(shelf_h, K)
+
         n_pages = max(1, (lit_slot + TILES_PER_PAGE - 1) // TILES_PER_PAGE)
+        if smooth_alloc:
+            n_pages = max(n_pages, max(a[0] for a in smooth_alloc) + 1)
         assert n_pages <= 31, f"Exceeded CoD2 max 31 lightmap pages: {n_pages}"
 
         rad_r_pages = []
@@ -994,6 +1982,88 @@ class CoD2MapBuilder:
                 rad_r_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = np.clip(rr[:, :, None], 0, 255).astype(np.uint8)
                 rad_g_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = np.clip(gg[:, :, None], 0, 255).astype(np.uint8)
                 rad_b_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = np.clip(bb[:, :, None], 0, 255).astype(np.uint8)
+
+        # v1.4: Bake SmoothMesh KxK patches (vertex lighting splatted through barycentric samples + hole dilation)
+        smooth_lids: list[int] = []
+        smooth_lmuvs: list[np.ndarray] = []
+        bary_l = []
+        NSUB = 6
+        for i_b in range(NSUB + 1):
+            for j_b in range(NSUB + 1 - i_b):
+                bary_l.append((i_b / NSUB, j_b / NSUB, 1.0 - (i_b + j_b) / NSUB))
+        bary = np.asarray(bary_l, dtype=np.float32)  # (S, 3)
+
+        def splat(P: int, uv_px: np.ndarray, vals: np.ndarray, tris: np.ndarray) -> np.ndarray:
+            """uv_px: (V,2) pixel coords in [0, P-1]; vals: (V, C). Returns (P, P, C) float32."""
+            C = vals.shape[1]
+            acc = np.zeros((P, P, C), dtype=np.float64)
+            cnt = np.zeros((P, P), dtype=np.float64)
+            t_uv = uv_px[tris]            # (T, 3, 2)
+            t_val = vals[tris]            # (T, 3, C)
+            s_uv = np.einsum("sk,tkd->tsd", bary, t_uv).reshape(-1, 2)
+            s_val = np.einsum("sk,tkc->tsc", bary, t_val).reshape(-1, C)
+            ix = np.clip(np.round(s_uv[:, 0]).astype(np.int64), 0, P - 1)
+            iy = np.clip(np.round(s_uv[:, 1]).astype(np.int64), 0, P - 1)
+            np.add.at(acc, (iy, ix), s_val)
+            np.add.at(cnt, (iy, ix), 1.0)
+            filled = cnt > 0
+            out = np.zeros((P, P, C), dtype=np.float64)
+            out[filled] = acc[filled] / cnt[filled][:, None]
+            if not filled.any():
+                out[:] = vals.mean(axis=0)[None, None, :]
+                return out.astype(np.float32)
+            for _ in range(2 * P):
+                if filled.all():
+                    break
+                s_acc = np.zeros_like(out)
+                s_cnt = np.zeros((P, P), dtype=np.float64)
+                for dy_s, dx_s in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    sh_f = np.roll(filled, (dy_s, dx_s), axis=(0, 1))
+                    sh_o = np.roll(out, (dy_s, dx_s), axis=(0, 1))
+                    s_acc += sh_o * sh_f[:, :, None]
+                    s_cnt += sh_f
+                grow = (~filled) & (s_cnt > 0)
+                out[grow] = s_acc[grow] / s_cnt[grow][:, None]
+                filled = filled | grow
+            return out.astype(np.float32)
+
+        for sm, (pg, gx0, gy0, K) in zip(self.smooth_meshes, smooth_alloc):
+            Ps = K * 8
+            Pr = K * 4
+            luv = np.clip(np.asarray(sm.lm_uvs_norm, dtype=np.float32), 0.0, 1.0)
+            # Global normalized lightmap UV (same tile layout on 512 radiosity & 1024 shadow pages)
+            lm_u = (gx0 * 8 + 1.0 + luv[:, 0] * (Ps - 2.0)) / SHD_RES
+            lm_v = (gy0 * 8 + 1.0 + luv[:, 1] * (Ps - 2.0)) / SHD_RES
+            smooth_lids.append(pg)
+            smooth_lmuvs.append(np.stack([lm_u, lm_v], axis=1).astype(np.float32))
+
+            if sm.unlit:
+                shd_pages[pg][gy0 * 8:gy0 * 8 + Ps, gx0 * 8:gx0 * 8 + Ps] = 255
+                for rp in (rad_r_pages, rad_g_pages, rad_b_pages):
+                    rp[pg][gy0 * 4:gy0 * 4 + Pr, gx0 * 4:gx0 * 4 + Pr, :] = 235
+                continue
+
+            nrm_v = np.asarray(sm.normals, dtype=np.float32)
+            ndl = np.clip(nrm_v @ sun_dir.astype(np.float32), 0.0, 1.0)
+            sun_f = np.where(ndl <= 0.01, 0.0, 0.25 + 0.75 * ndl)
+            ao_v = np.clip(np.asarray(sm.vertex_ao, dtype=np.float32), 0.35, 1.0) if sm.vertex_ao is not None else np.ones_like(ndl)
+            hz_v = np.clip(np.asarray(sm.vertex_haze, dtype=np.float32), 0.0, 0.85) if sm.vertex_haze is not None else np.zeros_like(ndl)
+            shade_s = (42.0 + 213.0 * sun_f) * (0.55 + 0.45 * ao_v)
+            # Aerial perspective: distant surfaces lose light/shadow contrast
+            shade_s = shade_s * (1.0 - hz_v) + 205.0 * hz_v
+            hemi = 0.5 + 0.5 * nrm_v[:, 2]
+            amb = np.stack([92.0 + 52.0 * hemi, 96.0 + 54.0 * hemi, 102.0 + 62.0 * hemi], axis=1) * ao_v[:, None]
+            hz_rgb = np.array([150.0, 160.0, 176.0], dtype=np.float32)[None, :]
+            amb = amb * (1.0 - hz_v[:, None]) + hz_rgb * hz_v[:, None]
+
+            tris_sm = np.asarray(sm.tris, dtype=np.int64)
+            sh_img = splat(Ps, luv * (Ps - 2.0) + 1.0 - 0.5, shade_s[:, None].astype(np.float32), tris_sm)[:, :, 0]
+            rd_img = splat(Pr, luv * (Pr - 1.0), amb.astype(np.float32), tris_sm)
+            shd_pages[pg][gy0 * 8:gy0 * 8 + Ps, gx0 * 8:gx0 * 8 + Ps] = np.clip(np.round(sh_img), 0, 255).astype(np.uint8)
+            for ci, rp in enumerate((rad_r_pages, rad_g_pages, rad_b_pages)):
+                rp[pg][gy0 * 4:gy0 * 4 + Pr, gx0 * 4:gx0 * 4 + Pr, :] = np.clip(np.round(rd_img[:, :, ci]), 0, 255).astype(np.uint8)[:, :, None]
+
+        self._smooth_lm = (smooth_lids, smooth_lmuvs)
 
         page_blobs = []
         for p in range(n_pages):
@@ -1187,6 +2257,8 @@ class CoD2MapBuilder:
                     get_mat_id(mname)
         for f in self.faces:
             get_mat_id(f.material)
+        for sm in self.smooth_meshes:
+            get_mat_id(sm.material)
 
         # Build LUMP_MATERIALS (72 bytes each)
         mat_blobs = []
@@ -1327,6 +2399,111 @@ class CoD2MapBuilder:
                     "uv": w_uv,
                     "col": w_col,
                     "idx": w_idx,
+                })
+
+        # 3b. v1.4 SmoothMesh TriangleSoups (organic terrain, revolved domes, rotated blocks, ribbons, horizon ring)
+        smooth_lids, smooth_lmuvs = getattr(self, "_smooth_lm", ([], []))
+        for sm_i, sm in enumerate(self.smooth_meshes):
+            mid = get_mat_id(sm.material)
+            lid = smooth_lids[sm_i]
+            pos_a = np.asarray(sm.positions, dtype=np.float64)
+            nrm_a = np.asarray(sm.normals, dtype=np.float64)
+            uv_a = np.asarray(sm.uvs, dtype=np.float64)
+            lmuv_a = smooth_lmuvs[sm_i].astype(np.float64)
+            col_a = np.asarray(sm.colors, dtype=np.uint8)
+            tri_a = np.asarray(sm.tris, dtype=np.int64)
+            if tri_a.shape[0] == 0:
+                continue
+
+            # Per-vertex dP/du & dP/dv tangent frame (accumulated per triangle)
+            p0 = pos_a[tri_a[:, 0]]; p1 = pos_a[tri_a[:, 1]]; p2 = pos_a[tri_a[:, 2]]
+            t0 = uv_a[tri_a[:, 0]]; t1 = uv_a[tri_a[:, 1]]; t2 = uv_a[tri_a[:, 2]]
+            e1 = p1 - p0; e2 = p2 - p0
+            d1 = t1 - t0; d2 = t2 - t0
+            det = d1[:, 0] * d2[:, 1] - d2[:, 0] * d1[:, 1]
+            inv = np.where(np.abs(det) > 1e-12, 1.0 / np.where(np.abs(det) > 1e-12, det, 1.0), 0.0)[:, None]
+            tan_t = (e1 * d2[:, 1:2] - e2 * d1[:, 1:2]) * inv
+            bin_t = (e2 * d1[:, 0:1] - e1 * d2[:, 0:1]) * inv
+            tan_v = np.zeros_like(pos_a); bin_v = np.zeros_like(pos_a)
+            for k in range(3):
+                np.add.at(tan_v, tri_a[:, k], tan_t)
+                np.add.at(bin_v, tri_a[:, k], bin_t)
+            nln = np.linalg.norm(nrm_a, axis=1, keepdims=True)
+            nrm_a = np.where(nln > 1e-9, nrm_a / np.maximum(nln, 1e-9), np.array([0.0, 0.0, 1.0]))
+            # Gram-Schmidt: remove the normal component, then renormalize
+            tan_v = tan_v - np.sum(tan_v * nrm_a, axis=1, keepdims=True) * nrm_a
+            bin_v = bin_v - np.sum(bin_v * nrm_a, axis=1, keepdims=True) * nrm_a
+            for vec in (tan_v, bin_v):
+                ln = np.linalg.norm(vec, axis=1, keepdims=True)
+                vec[:] = np.where(ln > 1e-6, vec / np.maximum(ln, 1e-9), 0.0)
+            bad_t = (np.linalg.norm(tan_v, axis=1) < 0.5) | (np.linalg.norm(bin_v, axis=1) < 0.5)
+            if np.any(bad_t):
+                for vi in np.nonzero(bad_t)[0]:
+                    _, tb, bb = self._tangent_basis(tuple(nrm_a[vi]))
+                    tan_v[vi] = tb; bin_v[vi] = -bb
+
+            # Orientation: CoD2 BSP indices must be CW seen from the vertex normal side; WebGL CCW
+            cr = np.cross(e1, e2)
+            n_avg = nrm_a[tri_a[:, 0]] + nrm_a[tri_a[:, 1]] + nrm_a[tri_a[:, 2]]
+            ccw = np.sum(cr * n_avg, axis=1) >= 0.0
+            web_tris = np.where(ccw[:, None], tri_a, tri_a[:, [0, 2, 1]])
+            cod_tris = web_tris[:, [0, 2, 1]]
+
+            # Preview vertex shading (sun ndotl + haze) for the WebGL scene
+            if sm.unlit:
+                shade_v = np.ones(pos_a.shape[0], dtype=np.float64)
+            else:
+                ndl = np.clip(nrm_a @ self.sun_to_sky.astype(np.float64), 0.0, 1.0)
+                ao_p = np.clip(np.asarray(sm.vertex_ao, dtype=np.float64), 0.35, 1.0) if sm.vertex_ao is not None else 1.0
+                hz_p = np.clip(np.asarray(sm.vertex_haze, dtype=np.float64), 0.0, 0.85) if sm.vertex_haze is not None else 0.0
+                shade_v = (0.50 + 0.50 * ndl) * (0.70 + 0.30 * ao_p)
+                shade_v = shade_v * (1.0 - hz_p) + 0.92 * hz_p
+                shade_v = np.broadcast_to(shade_v, (pos_a.shape[0],)).astype(np.float64)
+
+            MAX_TRIS = 9000
+            for c0 in range(0, cod_tris.shape[0], MAX_TRIS):
+                c_cod = cod_tris[c0:c0 + MAX_TRIS]
+                c_web = web_tris[c0:c0 + MAX_TRIS]
+                used, inv_idx = np.unique(c_cod.ravel(), return_inverse=True)
+                if used.shape[0] > 10000:
+                    raise RuntimeError(f"SmoothMesh chunk too large ({used.shape[0]} verts) for {sm.material}")
+                remap = {int(g): i for i, g in enumerate(used)}
+                loc_cod = inv_idx.reshape(-1, 3)
+                loc_web = np.vectorize(remap.get)(c_web) if c_web.size else c_web
+
+                soup_first_vert = total_verts
+                soup_first_idx = total_indices
+                for g in used:
+                    g = int(g)
+                    vp = pos_a[g]; vn = nrm_a[g]
+                    draw_verts_bin.append(struct.pack(
+                        "<3f3f4B2f2f3f3f",
+                        vp[0], vp[1], vp[2],
+                        vn[0], vn[1], vn[2],
+                        int(col_a[g, 0]), int(col_a[g, 1]), int(col_a[g, 2]), int(col_a[g, 3]),
+                        uv_a[g, 0], uv_a[g, 1],
+                        lmuv_a[g, 0], lmuv_a[g, 1],
+                        tan_v[g, 0], tan_v[g, 1], tan_v[g, 2],
+                        bin_v[g, 0], bin_v[g, 1], bin_v[g, 2],
+                    ))
+                n_v = int(used.shape[0])
+                total_verts += n_v
+                draw_indices_bin.append(loc_cod.astype("<u2").tobytes())
+                n_i = int(loc_cod.size)
+                total_indices += n_i
+                tri_soups_bin.append(struct.pack("<HHIHHI", mid, lid, soup_first_vert, n_v, n_i, soup_first_idx))
+                sub_pos = pos_a[used]
+                surf_bounds.append((sub_pos.min(axis=0).astype(np.float32), sub_pos.max(axis=0).astype(np.float32)))
+                sh = shade_v[used]
+                web_meshes.append({
+                    "material": sm.material,
+                    "unlit": bool(sm.unlit),
+                    "alpha_blend": bool(sm.alpha_blend),
+                    "pos": [round(float(x), 1) for x in sub_pos.ravel()],
+                    "nrm": [round(float(x), 3) for x in nrm_a[used].ravel()],
+                    "uv": [round(float(x), 4) for x in uv_a[used].ravel()],
+                    "col": [round(float(x), 3) for x in np.stack([sh, sh * 0.98, sh * 0.94], axis=1).ravel()],
+                    "idx": [int(x) for x in np.asarray(loc_web).ravel()],
                 })
 
         num_surfaces = len(tri_soups_bin)

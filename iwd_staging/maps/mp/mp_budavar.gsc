@@ -12,11 +12,11 @@ main()
 
 	ambientPlay("ambient_france");
 
-	// Sunny clear Budapest summer day with soft atmospheric perspective matching R=4250 horizon ring
-	setExpFog(0.000050, 0.75, 0.84, 0.95, 0);
-	setcvar("r_glowbloomintensity0", "0.35");
-	setcvar("r_glowbloomintensity1", "0.35");
-	setcvar("r_glowskybleedintensity0", "0.25");
+	// Sunny clear Budapest summer day with multi-plane CoD2 atmospheric perspective matching sky_toujane & R=4450 horizon
+	setExpFog(0.000090, 0.78, 0.85, 0.93, 0);
+	setcvar("r_glowbloomintensity0", "0.30");
+	setcvar("r_glowbloomintensity1", "0.30");
+	setcvar("r_glowskybleedintensity0", "0.28");
 
 	// Stock CoD2 1.3 HQ radio array (matches mp_burgundy.gsc / mp_carentan.gsc / mp_rhine.gsc!)
 	if (getcvar("g_gametype") == "hq")

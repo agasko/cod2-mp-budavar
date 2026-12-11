@@ -35,9 +35,9 @@ def build_mp_budavar() -> CoD2MapBuilder:
     # =========================================================================
     # Underground Kazamata occupies X in [-832..-416], Y in [-608..+544], Z in [-128..0].
     # We split the main Z=0 plateau slab around the Kazamata stairwell openings so players can walk down into Z=-128!
-    # Stairwell 1 (North - Matthias Church steps): X[-736..-512], Y[+352..+544]
-    # Stairwell 2 (Mid - Burgher House cellar):    X[-416..-224], Y[-128..+0]
-    # Stairwell 3 (South - Hunyadi Vízhordó):      X[-736..-512], Y[-608..-416]
+    # Stairwell 1 (North - Matthias Church steps): X[-704..-544], Y[+352..+496] (64u clear exit plaza Y=496..560!)
+    # Stairwell 2 (Mid - Burgher House cellar):    X[-432..-280], Y[-120..-8]   (56u clear alley landing X=-280..-224!)
+    # Stairwell 3 (South - Hunyadi Vízhordó):      X[-704..-544], Y[-608..-416]
 
     # Bedrock below everything (Z = -192 .. -128)
     m.add_box(-1056.0, -1408.0, -192.0, 960.0, 1408.0, -128.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_paving_flagstone", "px": "caulk"})
@@ -50,21 +50,30 @@ def build_mp_budavar() -> CoD2MapBuilder:
     m.add_box(-1024.0, 544.0, -16.0, -224.0, 1344.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
     # West outer strip (X = -1024 .. -736, Y = -608 .. +544, Z = -16 .. 0)
     m.add_box(-1024.0, -608.0, -16.0, -736.0, 544.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
-    # Center-West roof over Kazamata main tunnel between North & South stairwells (X = -736 .. -416, Y = -416 .. +352, Z = -16 .. 0)
-    m.add_box(-736.0, -416.0, -16.0, -416.0, 352.0, 0.0, mat_all="budavar_castle_brick", mats={"pz": "budavar_buda_cobble", "nz": "budavar_castle_brick"}, tex_scale=128.0)
-    # Strip between Kazamata and Burgher cellar stairwell:
-    m.add_box(-416.0, -608.0, -16.0, -224.0, -128.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
-    m.add_box(-416.0, 0.0, -16.0, -224.0, 544.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
+
+    # Center-West roof over Kazamata main tunnel, trimmed around X[-432..-416], Y[-120..-8] for Mid Stairwell headroom
+    m.add_box(-736.0, -416.0, -16.0, -432.0, 352.0, 0.0, mat_all="budavar_castle_brick", mats={"pz": "budavar_buda_cobble", "nz": "budavar_castle_brick"}, tex_scale=128.0)
+    m.add_box(-432.0, -416.0, -16.0, -416.0, -120.0, 0.0, mat_all="budavar_castle_brick", mats={"pz": "budavar_buda_cobble", "nz": "budavar_castle_brick", "nx": "caulk"}, tex_scale=128.0)
+    m.add_box(-432.0, -8.0, -16.0, -416.0, 352.0, 0.0, mat_all="budavar_castle_brick", mats={"pz": "budavar_buda_cobble", "nz": "budavar_castle_brick", "nx": "caulk"}, tex_scale=128.0)
+
+    # Slabs around Mid Burgher cellar stairwell X[-432..-280], Y[-120..-8]:
+    m.add_box(-416.0, -608.0, -16.0, -224.0, -120.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
+    m.add_box(-416.0, -8.0, -16.0, -224.0, 544.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble"}, tex_scale=128.0)
+    # 56u-wide flat Z=0 alley landing outside Baroque House West Door (X = -280 .. -224, Y = -120 .. -8)
+    m.add_box(-280.0, -120.0, -16.0, -224.0, -8.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble", "px": "caulk", "ny": "caulk", "py": "caulk"}, tex_scale=128.0)
+
     # Sealing side plateau strips around North & South Kazamata stairwell openings (leaving exact X[-704..-544] openings!)
     for sy0, sy1 in ((352.0, 544.0), (-608.0, -416.0)):
         m.add_box(-736.0, sy0, -16.0, -704.0, sy1, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble", "nx": "caulk"}, tex_scale=128.0)
         m.add_box(-544.0, sy0, -16.0, -416.0, sy1, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble", "px": "caulk"}, tex_scale=128.0)
+    # North stairwell top plaza landing slab (X = -704 .. -544, Y = +496 .. +544, Z = -16 .. 0) -> 64u clear exit before Church Podium!
+    m.add_box(-704.0, 496.0, -16.0, -544.0, 544.0, 0.0, mat_all="budavar_cliff_rock", mats={"pz": "budavar_buda_cobble", "nx": "caulk", "px": "caulk", "py": "caulk"}, tex_scale=128.0)
 
-    # Invisible Player-Clip perimeter above outer ramparts so nobody falls off Castle Hill, while bullets/sight pass freely!
-    m.add_box(960.0, -1376.0, 0.0, 992.0, 1376.0, 640.0, mat_all="clip_player", render=False)
-    m.add_box(-1056.0, -1376.0, 0.0, -1024.0, 1376.0, 640.0, mat_all="clip_player", render=False)
-    m.add_box(-1056.0, 1344.0, 0.0, 992.0, 1376.0, 640.0, mat_all="clip_player", render=False)
-    m.add_box(-1056.0, -1376.0, 0.0, 992.0, -1344.0, 640.0, mat_all="clip_player", render=False)
+    # Invisible Player-Clip perimeter from Z=-192 (bedrock!) to Z=+640 so nobody can exit above OR below ground, while bullets/sight pass freely!
+    m.add_box(960.0, -1376.0, -192.0, 992.0, 1376.0, 640.0, mat_all="clip_player", render=False)
+    m.add_box(-1056.0, -1376.0, -192.0, -1024.0, 1376.0, 640.0, mat_all="clip_player", render=False)
+    m.add_box(-1056.0, 1344.0, -192.0, 992.0, 1376.0, 640.0, mat_all="clip_player", render=False)
+    m.add_box(-1056.0, -1376.0, -192.0, 992.0, -1344.0, 640.0, mat_all="clip_player", render=False)
 
     # =========================================================================
     # ALL 6 HIGH-DETAIL ("LEGO-LEVEL") MICRO-ARCHITECTURE SECTORS:
@@ -205,11 +214,11 @@ def write_cod2_scripts_and_pack_iwd(stats: dict):
 
 \tambientPlay("ambient_france");
 
-\t// Sunny clear Budapest summer day with soft atmospheric perspective matching R=4250 horizon ring
-\tsetExpFog(0.000050, 0.75, 0.84, 0.95, 0);
-\tsetcvar("r_glowbloomintensity0", "0.35");
-\tsetcvar("r_glowbloomintensity1", "0.35");
-\tsetcvar("r_glowskybleedintensity0", "0.25");
+\t// Sunny clear Budapest summer day with multi-plane CoD2 atmospheric perspective matching sky_toujane & R=4450 horizon
+\tsetExpFog(0.000090, 0.78, 0.85, 0.93, 0);
+\tsetcvar("r_glowbloomintensity0", "0.30");
+\tsetcvar("r_glowbloomintensity1", "0.30");
+\tsetcvar("r_glowskybleedintensity0", "0.28");
 
 \t// Stock CoD2 1.3 HQ radio array (matches mp_burgundy.gsc / mp_carentan.gsc / mp_rhine.gsc!)
 \tif (getcvar("g_gametype") == "hq")
@@ -272,25 +281,25 @@ spawnWorldFX()
     with open(os.path.join(STAGING_DIR, "mp", "mp_budavar.arena"), "w", encoding="utf-8") as f:
         f.write(arena_txt)
 
-    # 4. sun/mp_budavar.sun (Bright Sunny Budapest Summer Sky & Sun Glare)
-    sun_txt = """r_sunsprite_shader "sun"
-r_sunsprite_size "38"
-r_sunflare_shader "sun_flare"
-r_sunflare_min_size "0"
+    # 4. sun/mp_budavar.sun (Stock sky_toujane-matched sun & flare shaders)
+    sun_txt = """r_sunsprite_shader "sun_toujane"
+r_sunsprite_size "28.8433"
+r_sunflare_shader "sun_flare_toujane"
+r_sunflare_min_size "237.8"
 r_sunflare_min_angle "45"
-r_sunflare_max_size "280"
+r_sunflare_max_size "669.9"
 r_sunflare_max_angle "3"
-r_sunflare_max_alpha "0.85"
+r_sunflare_max_alpha "0.62536"
 r_sunflare_fadein "0.5"
 r_sunflare_fadeout "0.5"
 r_sunblind_min_angle "30"
 r_sunblind_max_angle "5"
-r_sunblind_max_darken "0.35"
+r_sunblind_max_darken "0.20934"
 r_sunblind_fadein "0.5"
 r_sunblind_fadeout "1"
 r_sunglare_min_angle "30"
 r_sunglare_max_angle "5"
-r_sunglare_max_lighten "0.35"
+r_sunglare_max_lighten "0.21569"
 r_sunglare_fadein "0.5"
 r_sunglare_fadeout "1"
 r_sun_fx_position "-53 118 0"

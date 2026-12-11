@@ -24,14 +24,21 @@ def build_custom_tex_uris() -> dict[str, str]:
     uris = {}
     for p in sorted(glob.glob(os.path.join(WEB_TEX_DIR, "budavar_*.jpg"))):
         mat_name = os.path.splitext(os.path.basename(p))[0]
-        img = Image.open(p).convert("RGB")
-        if "vista" in mat_name:
-            target_sz, q = (512, 256), 80
+        png_p = os.path.join(WEB_TEX_DIR, f"{mat_name}.png")
+        if "vista" in mat_name and os.path.exists(png_p):
+            img = Image.open(png_p).convert("RGBA")
+            target_sz, q = (512, 256), 84
+        elif "vista" in mat_name:
+            img = Image.open(p).convert("RGB")
+            target_sz, q = (512, 256), 82
         elif "banner" in mat_name:
+            img = Image.open(p).convert("RGB")
             target_sz, q = (128, 256), 82
         elif "poster" in mat_name or "sign" in mat_name:
+            img = Image.open(p).convert("RGB")
             target_sz, q = (256, 256), 82
         else:
+            img = Image.open(p).convert("RGB")
             target_sz, q = (128, 128), 78
         buf = io.BytesIO()
         img.resize(target_sz, Image.Resampling.LANCZOS).save(buf, format="WEBP", quality=q)

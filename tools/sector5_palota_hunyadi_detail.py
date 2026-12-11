@@ -371,7 +371,8 @@ def build_sector_5_palota_hunyadi(m: CoD2MapBuilder):
 
     # --- 3C. GRAND PALACE STAIRCASES & UPPER CORINTHIAN COLONNADE LOGGIA (Z = 140..280) ---
     # (A) Grand Interior Palace Staircase [X=-968..-720, Y=-1288..-1208, Z=0..140, 18 steps + 2u nosing]
-    m.add_stairs(-968.0, -1288.0, -720.0, -1208.0, 0.0, 140.0, "+x", ST_IT, ST_IR, ASHLAR, step_height=8.0, nosing=2.0, caulk_sides=("ny",))
+    # v1.4: 48u flat landing X[-976..-928] before the first step; flight X[-928..-676] (14u run) against the south wall.
+    m.add_stairs(-928.0, -1296.0, -676.0, -1200.0, 0.0, 140.0, "+x", ST_IT, ST_IR, ASHLAR, step_height=8.0, nosing=2.0, caulk_sides=("ny",))
     # (B) Ceremonial Exterior Stöckl-style Stone Stairs [X=-256..-176, Y=-816..-672, Z=0..140, climbing +Y? Wait: climbing -Y or +Y!]
     # Wait: At Y=-672 the North Wall goes up to Z=280, whereas at Y=-816..Y=-1296 the Loggia opens at X=-256, Z=140!
     # Wait: Previously it climbed "+y" from Y=-816 (Z=0) to Y=-672 (Z=140), hitting the North Wall at Y=-704..-672?
@@ -380,10 +381,11 @@ def build_sector_5_palota_hunyadi(m: CoD2MapBuilder):
     # Let's verify: North Wall is Y[-704..-672], and East Loggia Balustrade starts at Y=-816 southward!
     # So climbing "-y" from Y=-672 (Z=0) -> Y=-816 (Z=140) lets players walk straight west onto the Upper Loggia at Y[-816..-704]!
     # That is a HUGE playability upgrade! Let's leave a wide 112u Loggia portal at Y[-816..-704] (no balustrade blocking it)!
-    m.add_stairs(-256.0, -816.0, -176.0, -672.0, 0.0, 140.0, "-y", ST_ET, ST_ER, ASHLAR, step_height=8.0, nosing=2.0, caulk_sides=("nx",))
+    # v1.4: flight lengthened to Y[-816..-636] (10u run, ramp nz 0.79 instead of 0.717)
+    m.add_stairs(-256.0, -816.0, -176.0, -636.0, 0.0, 140.0, "-y", ST_ET, ST_ER, ASHLAR, step_height=8.0, nosing=2.0, caulk_sides=("nx",))
     # Stepped Stone Outer Balustrade Wall on East side of Stöckl Stairs [X=-176..-162, Y=-816..-672]
-    m.add_detail_box(-176.0, -744.0, 0.0, -162.0, -672.0, 82.0, ASHLAR, visible_faces=("nx", "px", "py"), tex_scale=48.0)
-    m.add_sloped_wedge(-178.0, -744.0, 82.0, -160.0, -672.0, 92.0, "-y", TRIM, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0)
+    m.add_detail_box(-176.0, -744.0, 0.0, -162.0, -636.0, 82.0, ASHLAR, visible_faces=("nx", "px", "py"), tex_scale=48.0)
+    m.add_sloped_wedge(-178.0, -744.0, 82.0, -160.0, -636.0, 92.0, "-y", TRIM, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0)
     m.add_detail_box(-176.0, -816.0, 0.0, -162.0, -744.0, 152.0, ASHLAR, visible_faces=("nx", "px", "ny"), tex_scale=48.0)
     m.add_sloped_wedge(-178.0, -816.0, 152.0, -160.0, -744.0, 162.0, "-y", TRIM, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0)
     # Landing deck bridging top of Stöckl stairs cleanly into Loggia [X=-256..-162, Y=-880..-816, Z=128..140]
@@ -396,15 +398,16 @@ def build_sector_5_palota_hunyadi(m: CoD2MapBuilder):
     m.add_detail_box(-256.0, -882.0, 176.0, -178.0, -864.0, 182.0, TRIM, visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0)
 
     # Structural Upper Palace Floor Slab (STRICTLY INSIDE outer walls X[-976..-256], Y[-1296..-704] -> ZERO Z-Fight!)
-    # Stairwell cutout: X[-976..-704], Y[-1296..-1200]
-    m.add_box(-976.0, -1200.0, 128.0, -256.0, -704.0, 140.0, mat_all=ASHLAR, mats={"pz": FL_INT, "nz": CEIL, "nx": "caulk", "py": "caulk"}, tex_scale=96.0)
-    m.add_box(-704.0, -1296.0, 128.0, -256.0, -1200.0, 140.0, mat_all=ASHLAR, mats={"pz": FL_INT, "nz": CEIL, "ny": "caulk"}, tex_scale=96.0)
+    # Stairwell cutout: X[-928..-676], Y[-1296..-1200]
+    m.add_box(-976.0, -1200.0, 128.0, -256.0, -704.0, 140.0, mat_all=ASHLAR, mats={"pz": FL_INT, "nz": CEIL, "nx": "caulk", "py": "caulk", "ny": CEIL}, tex_scale=96.0)
+    m.add_box(-676.0, -1296.0, 128.0, -256.0, -1200.0, 140.0, mat_all=ASHLAR, mats={"pz": FL_INT, "nz": CEIL, "ny": "caulk", "nx": CEIL}, tex_scale=96.0)
+    m.add_box(-976.0, -1296.0, 128.0, -928.0, -1200.0, 140.0, mat_all=ASHLAR, mats={"pz": FL_INT, "nz": CEIL, "ny": "caulk", "nx": "caulk", "px": CEIL}, tex_scale=96.0)
     # Interior Stairwell Guard Balustrade on 2nd Floor [X=-972..-704, Y=-1200..-1190, Z=140..178]
-    m.add_detail_box(-972.0, -1200.0, 140.0, -704.0, -1190.0, 148.0, WOOD, visible_faces=("px", "ny", "py", "pz"), tex_scale=48.0)
-    for sb_x in range(-952, -712, 24):
+    m.add_detail_box(-932.0, -1200.0, 140.0, -676.0, -1190.0, 148.0, WOOD, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0)
+    for sb_x in range(-912, -684, 24):
         m.add_detail_box(float(sb_x), -1197.0, 148.0, float(sb_x + 4), -1193.0, 172.0, WOOD, visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
-    m.add_detail_box(-972.0, -1202.0, 172.0, -702.0, -1188.0, 178.0, WOOD, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=48.0)
-    m.add_box(-972.0, -1200.0, 148.0, -704.0, -1190.0, 172.0, mat_all="clip_player", render=False, detail=True)
+    m.add_detail_box(-932.0, -1202.0, 172.0, -674.0, -1188.0, 178.0, WOOD, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
+    m.add_box(-932.0, -1200.0, 148.0, -676.0, -1190.0, 172.0, mat_all="clip_player", render=False, detail=True)
 
     # Exterior Molded Palace Belt Cornice along East Facade [X=-256..-248, Y=-1296..-880, Z=128..140]
     m.add_detail_box(-256.0, -1296.0, 128.0, -248.0, -882.0, 140.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 24.0), collide=False)

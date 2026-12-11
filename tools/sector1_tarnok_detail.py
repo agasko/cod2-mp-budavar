@@ -526,11 +526,11 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
         m.add_box( 200.0, y0_w,  0.0, 256.0, y1_w, 116.0, mat_all="caulk", mats={ext_f: EXT_G, int_f: INT_G, "nx": EXT_G})
 
     # --- B2. STRUCTURAL 2ND FLOOR SLAB (Z = +116..+128) & UPPER WALLS (Z = +128..+232) ---
-    # Stairwell cutout at X[-192..+16], Y[+120..+192]
-    m.add_box(-224.0, -288.0, 116.0, 288.0, 120.0, 128.0, mat_all="caulk", mats={"pz": "dawnville2_wood_boards01", "nz": "mtl_caen_ceiling_wood_01", "nx": EXT_U, "px": EXT_U, "ny": EXT_U})
-    m.add_box(  16.0,  120.0, 116.0, 288.0, 224.0, 128.0, mat_all="caulk", mats={"pz": "dawnville2_wood_boards01", "nz": "mtl_caen_ceiling_wood_01", "nx": "mtl_caen_ceiling_wood_01", "px": EXT_U, "py": EXT_U})
-    m.add_box(-224.0,  192.0, 116.0,  16.0, 224.0, 128.0, mat_all="caulk", mats={"pz": "dawnville2_wood_boards01", "nz": "mtl_caen_ceiling_wood_01", "nx": EXT_U, "py": EXT_U})
-    m.add_box(-224.0,  120.0, 116.0, -192.0, 192.0, 128.0, mat_all="caulk", mats={"pz": "dawnville2_wood_boards01", "nz": "mtl_caen_ceiling_wood_01", "nx": EXT_U})
+    # Stairwell cutout at X[-144..+48], Y[+128..+192] (v1.4: 48u ground landing west of the first step)
+    m.add_box(-224.0, -288.0, 116.0, 288.0, 128.0, 128.0, mat_all="caulk", mats={"pz": "dawnville2_wood_boards01", "nz": "mtl_caen_ceiling_wood_01", "nx": EXT_U, "px": EXT_U, "ny": EXT_U, "py": "mtl_caen_ceiling_wood_01"})
+    m.add_box(  48.0,  128.0, 116.0, 288.0, 224.0, 128.0, mat_all="caulk", mats={"pz": "dawnville2_wood_boards01", "nz": "mtl_caen_ceiling_wood_01", "nx": "mtl_caen_ceiling_wood_01", "px": EXT_U, "py": EXT_U})
+    m.add_box(-224.0,  192.0, 116.0,  48.0, 224.0, 128.0, mat_all="caulk", mats={"pz": "dawnville2_wood_boards01", "nz": "mtl_caen_ceiling_wood_01", "nx": EXT_U, "py": EXT_U})
+    m.add_box(-224.0,  128.0, 116.0, -144.0, 192.0, 128.0, mat_all="caulk", mats={"pz": "dawnville2_wood_boards01", "nz": "mtl_caen_ceiling_wood_01", "nx": EXT_U, "px": "mtl_caen_ceiling_wood_01"})
 
     # West 2nd-Floor Wall (X[-224..-192], Z[+128..+232]): Glazed Windows at Y[-208..-144] and Y[+32..+96] (Z=+162..+210)
     m.add_box(-224.0, -288.0, 128.0, -192.0, -208.0, 232.0, mat_all="caulk", mats={"nx": EXT_U, "px": INT_U, "ny": EXT_U, "py": EXT_U})
@@ -712,8 +712,8 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
 
     # 2. Ground Floor Exposed Dark Oak Ceiling Beams (9 beams along X, Z = +106..+116, 6u wide x 10u deep!)
     for by in range(-232, 185, 52):
-        # Shorten beams cleanly where the 2nd-floor stairwell opens (Y > 112, X < 20)
-        bx0 = 24.0 if by >= 112 else -192.0
+        # Shorten beams cleanly where the 2nd-floor stairwell opens (Y > 112, X < 48)
+        bx0 = 56.0 if by >= 112 else -192.0
         m.add_detail_box(bx0, by - 3.0, 106.0, 256.0, by + 3.0, 116.0, "duhoc_wood_beam1", visible_faces=("ny", "py", "nz"), tex_scale_xy=(64.0, 32.0), collide=False)
 
     # 3. Ground Floor InteriorDado Rail Molding (Z = +36..+39, 2u relief)
@@ -727,23 +727,24 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
         m.add_detail_box(128.0, py_p, 8.0, 130.0, py_p + 32.0, 38.0, "mtl_caen_int_woodpanel", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
     m.add_detail_box(126.0, -226.0, 43.0, 178.0, -94.0, 46.0, "budavar_palota_ashlar", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=64.0)
 
-    # 5. 16-Step Micro-Detailed Oak Staircase to 2nd Floor (X[-188..+4], Y[+128..+190], Z=+2 -> +128, 8u rise / 12u run, 2u nosings!)
-    m.add_stairs(-188.0, 128.0, 4.0, 190.0, 2.0, 128.0, "+x", "v_wood_step_top01", "v_wood_step_rise01", "duhoc_wood_beam1", step_height=8.0, nosing=2.0, tread_thick=2.0, caulk_sides=("py",))
-    # Staircase Southern Wooden Stringer & Balustrade (Y[+124..+128])
-    m.add_detail_box(-188.0, 124.0, 2.0, -182.0, 128.0, 46.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
-    m.add_detail_box(   0.0, 124.0, 2.0,    6.0, 128.0, 172.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
-    for si in range(1, 15, 2):
-        bx = -188.0 + si * 12.0
+    # 5. 16-Step Micro-Detailed Oak Staircase to 2nd Floor (X[-144..+48], Y[+128..+192], Z=+2 -> +128, 8u rise / 12u run, 2u nosings!)
+    #    v1.4: 48u flat landing X[-192..-144] in front of the first step (was 4u -> unclimbable 2nd step).
+    m.add_stairs(-144.0, 128.0, 48.0, 192.0, 2.0, 128.0, "+x", "v_wood_step_top01", "v_wood_step_rise01", "duhoc_wood_beam1", step_height=8.0, nosing=2.0, tread_thick=2.0, caulk_sides=("py",))
+    # Staircase Southern Wooden Newel Post & Balustrade (Y[+124..+128]) - lower half only (no overlap with 2F guardrail)
+    m.add_detail_box(  48.0, 124.0, 2.0,   54.0, 128.0, 116.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
+    m.add_detail_box(  48.0, 124.0, 128.0, 54.0, 128.0, 172.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+    for si in range(1, 11, 2):
+        bx = -144.0 + si * 12.0
         bz = 2.0 + (si + 1) * 8.0
         m.add_detail_box(bx, 125.0, bz, bx + 2.0, 127.0, bz + 38.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
 
     # 6. 2nd-Floor Apartment Micro-Detailing: Carpet Runner (Z=128..130), Stairwell Guardrail (Z=128..172), Ceiling Beams & Carved Fireplace!
     m.add_detail_box(-144.0, -216.0, 128.0, 208.0, 96.0, 130.0, "mtl_caen_floor_int_carpet_01", visible_faces=("pz", "nx", "px", "ny", "py"), tex_scale=96.0, collide=False)
-    # 2nd-floor stairwell protective oak balustrade along Y[116..120], X[-192..+6]
-    m.add_detail_box(-192.0, 116.0, 168.0, 6.0, 120.0, 172.0, "duhoc_wood_beam1", visible_faces=("ny", "py", "nz", "pz"), tex_scale=32.0)
-    for gx in range(-180, 0, 16):
-        m.add_detail_box(gx, 117.0, 128.0, gx + 2.0, 119.0, 168.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
-    m.add_box(-192.0, 116.0, 128.0, 6.0, 120.0, 172.0, mat_all="clip_player", render=False, detail=True)
+    # 2nd-floor stairwell protective oak balustrade along Y[124..128], X[-144..+48]
+    m.add_detail_box(-144.0, 124.0, 168.0, 48.0, 128.0, 172.0, "duhoc_wood_beam1", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0)
+    for gx in range(-132, 48, 16):
+        m.add_detail_box(gx, 125.0, 128.0, gx + 2.0, 127.0, 168.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
+    m.add_box(-144.0, 124.0, 128.0, 48.0, 128.0, 172.0, mat_all="clip_player", render=False, detail=True)
 
     # 2nd-floor exposed oak ceiling beams (Z = +224..+232)
     for by in range(-232, 185, 56):
@@ -757,7 +758,7 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
     m.add_detail_box(-192.0, -110.0, 184.0, -166.0, -26.0, 190.0, "budavar_soskut_stone",  visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0)
 
     # Interior Props & Warm Point Lights
-    m.add_misc_model("furniture_bookshelves1", (-176, 176,   2), (0,   0, 0))
+    m.add_misc_model("furniture_bookshelves1", (-176,-216,   2), (0,   0, 0))  # v1.4: moved off the stair landing
     m.add_wooden_table(184.0, 136.0, 2.0)
     m.add_misc_model("furniture_armoire",      (-170,-220, 128), (0,   0, 0))
     m.add_misc_model("furniture_desk",         ( 196,-220, 128), (0, 180, 0))

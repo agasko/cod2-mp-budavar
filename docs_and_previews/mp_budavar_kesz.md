@@ -1,4 +1,22 @@
-# Call of Duty 2 (Patch 1.3) – `mp_budavar` (`zzz_mp_budavar.iwd`) Elkészült Pályacsomag (v1.3)
+# Call of Duty 2 (Patch 1.3) – `mp_budavar` (`zzz_mp_budavar.iwd`) Elkészült Pályacsomag (v1.4)
+
+## v1.4 – Lépcsők, kilépésgátlás, égbe olvadó 3D Budapest
+
+| Terület | Változás |
+| :--- | :--- |
+| **Lépcsők (14/14)** | Mind a 14 lépcső újra `add_stairs(...)` alapokon: tömör test a fokok alatt (`solid_under`, nem lehet alá bebújni/kiesni), láthatatlan `clip_player` rámpa (sima feljutás, nem akad meg a fokon), ≥40–48u pihenők, lépcsőnyílás-korlátok. Érintett: Kazamata É + középső, Tárnok polgárház, Halászbástya Főtorony, Mátyás Oratórium, Palota díszlépcső + Stöckl-lépcső |
+| **Kilépés a pályáról** | Új `clip_player` falak: Halászbástya pártázat/É-ablakok/kurtina, Szt. István-szobor, Rampart keleti mellvéd, Mátyás mesterlövész-ablakok, Kazamata É kijárat alatti caulk-tömítés |
+| **Ég ↔ panoráma** | A 4 körpanoráma `phong_blend` (alfás) materiál lett: DXT5 alfa 255→0 lágy átmenet a horizont fölött, légköri párásítás (28% telítettségcsökkentés + köd felé húzás), így nincs „képkeret” él, az ég átlátszik |
+| **3D térhatás** | Szektor 0 újraírva: domborzati heightfield (Várhegy, Gellért-hegy, Budai-hegyek), forgástest kupolák/tornyok, elforgatott háztömbök, szalag-rakpartok — **530 SmoothMesh** (~30k vertex, ~32k háromszög) valódi TriangleSoupként a BSP-ben, saját sütött lightmap-patch-ekkel; hengeres horizontgyűrű `R=4450` (64 szegmens) a szögletesség ellen |
+
+> [!NOTE]
+> Friss mérés (v1.4 build, ezen a gépen futtatva): IWD **5.73 MB / 88 fájl**, BSP **20.2 MB**, Surfaces **590**, Vertices **112 481**, Tris **72 868 (100% CW)**, Materials **45**, Lightmap **3/31** lap, Brushes **5 373** (95,4% detail), **0 Z-fight**, Stairs **14/14**, Doorways **13**, Spawns **76**, ORACLE PASS, QA: **100% PASS**.
+
+> [!IMPORTANT]
+> A lépcsők és clip-ek gépi audittal ellenőrzöttek; javasolt egy rövid játékbeli `/devmap mp_budavar` bejárás a végső visszaigazoláshoz.
+
+---
+
 
 > [!IMPORTANT]
 > A pálya közvetlenül játszható **Call of Duty 2 v1.3** formátumban készült el ([zzz_mp_budavar.iwd](file:///home/antigravity/cod2_budavar/zzz_mp_budavar.iwd), **5.32 MB**, **88** csomagolt fájl) — nincs szükség CoD2 Mod Tools vagy Radiant fordításra. Mind a **7 szektor (0–6)** „Lego-szintű” 3D mikro-architektúrára és **4-rétegű 360°-os 3D budapesti körpanorámára** lett felújítva (**5 549** brush, **95,7% `detail` `[134217728]`**, **0 Z-fighting**, **0 hiányzó/számozott textúra**, **0 SP-only `misc_model`**).
@@ -148,8 +166,8 @@ A lefordított [mp_budavar.d3dbsp](file:///home/antigravity/cod2_budavar/iwd_sta
 
 | Ellenőrzési Terület | Vizsgált Paraméterek & Eredmény | Státusz |
 | :--- | :--- | :---: |
-| **Kimeneti `.iwd` csomag** | [zzz_mp_budavar.iwd](file:///home/antigravity/cod2_budavar/zzz_mp_budavar.iwd) (`5.32 MB`, `88` fájl, hibátlan ZIP CRC, előre perjeles útvonalak) | **PASS** |
-| **CoD2 1.3 C++ Oracle & Limitek** | `IBSP v4` (`14.50 MB`), Materials `45/1224`, Lightmap `2/31` (`8 192 KB`), **LightGrid `49 989` pont (`4` paletta, 8/8 saroktalálat)**, Planes `78/65536`, Brushes `1490/16384` (`Submodels=5`), Leafs `26`, LeafBrushNodes `1371`, Surfaces `68`, Vertices `88 896/524288`, Tris `43 984` (**`100% CW`**, `0` CCW, `0` degenerált), Static Models `26/65535` (100% Core-MP), Server GEntities `83/1024` | **PASS** |
+| **Kimeneti `.iwd` csomag** | [zzz_mp_budavar.iwd](file:///home/antigravity/cod2_budavar/zzz_mp_budavar.iwd) (`5.73 MB`, `88` fájl, hibátlan ZIP CRC, előre perjeles útvonalak) | **PASS** |
+| **CoD2 1.3 C++ Oracle & Limitek** | `IBSP v4` (`20.2 MB`), Materials `45/1224`, Lightmap `3/31` (`12 288 KB`), **LightGrid `49 989` pont (`4` paletta)**, Planes `91/65536`, Brushes `1693/16384` (`Submodels=5`), Leafs `26`, LeafBrushNodes `1589`, Surfaces `590`, Vertices `112 481/524288`, Tris `72 868` (**`100% CW`**, `0` CCW, `0` degenerált), Static Models `26/65535` (100% Core-MP), Server GEntities `83/1024` | **PASS** |
 | **Zero Z-Fighting & `.map` Szintaxis** | **0** átfedő látható sík mind a 7 szektorban (0–6); `51 000` soros `iwmap 4`, `1 468` structural + `32 178` detail + `11 131` caulk felület, `0` NaN/Inf | **PASS** |
 | **Zero Számozott/Hiányzó Textúra & IWi v5** | `45` használt shader (`41` egyedi `budavar_*`/`loadscreen` bináris `phong_replace` material + `41` teljes mip-láncos, Pillow `bcn` által dekódolt & `Image_LoadDxtc` vérifikált `DXT5 IWi v5` textúra; + kizárólag `sky_toujane` és eszköz-shaderek), **`0` külső `.gdf` brush-material**, `0` `LIGHTMAP_NONE` non-sky felület | **PASS** |
 | **Játszhatóság, 76 Spawn & 5 Mód** | `DM` (16), `TDM` (20), `SD` (20 + Bomba A/B + `bombtrigger`), `CTF` (20 + 2 zászló), `HQ` (5 rádió `level.radio[0..4]`) — mind a **76 spawn**, az **5 HQ rádió**, a **2 CTF zászló** és **13 kulcs-ajtó/átjáró** ütközés-, lebegés- és telefrag-mentes | **PASS** |

@@ -202,6 +202,8 @@ def build_sector_4_rampart_habsburg(m: CoD2MapBuilder):
     # =========================================================================
     # Main structural sealing rampart wall [Z=0..82] (nz caulked on Z=0, py caulked against Sector 2 terrace at Y=544!)
     m.add_box(928.0, -448.0, 0.0, 960.0, 544.0, 82.0, mat_all=WALL, mats={"nz": "caulk", "py": "caulk"}, tex_scale=96.0)
+    # v1.4 anti-escape: invisible player clip on the rampart crown & merlons (no jumping over into the Danube void)
+    m.add_box(928.0, -448.0, 82.0, 960.0, 544.0, 160.0, mat_all="clip_player", render=False, detail=True)
     # Molded inner & outer parapet coping cornices strictly outside X[928..960] [Z=76..82]
     m.add_detail_box(925.0, -446.0, 76.0, 928.0, 542.0, 82.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
     m.add_detail_box(960.0, -446.0, 76.0, 964.0, 542.0, 82.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)

@@ -131,6 +131,8 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
             used_mats.update(sb.materials.values())
     for f in m.faces:
         used_mats.add(f.material)
+    for sm in getattr(m, "smooth_meshes", []):
+        used_mats.add(sm.material)
 
     # Zero External Brush Material Gate: every brush/face material MUST be either allowed tool/sky or packaged custom budavar_*
     for mat in sorted(used_mats):
@@ -139,7 +141,7 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
         if not mat.startswith("budavar_") or mat not in custom_mats:
             errors.append(f"EXTERNAL/UNVERIFIED BRUSH MATERIAL '{mat}': not in packaged iwd_staging/materials/budavar_* (risks $default numbered grid)!")
 
-    # Verify every custom binary material + exact embedded name + matching .iwi
+    # Verify every custom binary material + exact embedded name + matching .iwi + retail phong_blend spec on vistas
     for cmat in sorted(custom_mats):
         mp = os.path.join(custom_mat_dir, cmat)
         blob = open(mp, "rb").read()
@@ -156,6 +158,14 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
             errors.append(f"MATERIAL NAME MISMATCH: file '{cmat}' embeds '{embedded_name}'")
         if f"{cmat}.iwi" not in custom_iwis:
             errors.append(f"MISSING IWI FOR CUSTOM MATERIAL '{cmat}': expected images/{cmat}.iwi")
+        if cmat.startswith("budavar_vista_"):
+            gf, sk = struct.unpack_from("<BB", blob, 0x0C)
+            u0, u1, tf, unk18 = struct.unpack_from("<BBHI", blob, 0x14)
+            sb0, sb1 = struct.unpack_from("<II", blob, 0x2C)
+            if b"phong_blend\x00" not in blob or (gf, sk) != (3, 28) or (u0, u1, tf, unk18) != (0, 2, 32, 4) or (sb0, sb1) != (0x28128965, 0x00000004):
+                errors.append(
+                    f"VISTA PHONG_BLEND SPEC MISMATCH in '{cmat}': gf/sk={(gf,sk)}, +0x14={(u0,u1,tf,unk18)}, stateBits={(hex(sb0),hex(sb1))}"
+                )
 
     # Verify EVERY .iwi v5 binary in iwd_staging/images/ via exact Retail Image_LoadDxtc mip walk + bcn pixel decode!
     iwi_summary = []
@@ -202,9 +212,15 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
         else:
             try:
                 dec = Image.frombytes("RGBA", (w, h), ib[-top_len:], "bcn", (3,))
-                px_std = float(np.std(np.asarray(dec, dtype=np.float32)[:, :, :3]))
+                arr = np.asarray(dec, dtype=np.float32)
+                px_std = float(np.std(arr[:, :, :3]))
                 if px_std <= 1.0:
                     errors.append(f"DECODED IWI IMAGE IS FLAT/BLANK in {iwi_fn}: std={px_std:.2f}")
+                if iwi_fn.startswith("budavar_vista_"):
+                    top_alpha = float(np.mean(arr[:8, :, 3]))
+                    bot_alpha = float(np.mean(arr[-16:, :, 3]))
+                    if top_alpha > 2.0 or bot_alpha < 252.0:
+                        errors.append(f"VISTA ALPHA DISSOLVE DEFECT in {iwi_fn}: top_alpha={top_alpha:.2f} (expected ~0), bot_alpha={bot_alpha:.2f} (expected ~255)")
             except Exception as exc:
                 errors.append(f"DXT5 BCN DECODE FAILED in {iwi_fn}: {exc}")
         iwi_summary.append(f"{iwi_fn}({w}x{h})")
@@ -263,6 +279,8 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
     ccw_tris = 0
     bad_lmap_none = 0
     bad_short_idx = 0
+    vista_radii = []
+    max_world_3d_r = 0.0
     for si in range(n_soups):
         mid, lid, fv, vc, ic, fi = struct.unpack_from("<HHIHHI", bsp, s_ofs + si * 16)
         mname = bsp_mat_names[mid] if mid < len(bsp_mat_names) else ""
@@ -270,6 +288,16 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
             bad_lmap_none += 1
         if ic > 32767:
             bad_short_idx += 1
+        is_sky = mname.startswith("sky_")
+        is_vista = mname.startswith("budavar_vista_")
+        for vi_local in range(vc):
+            vx, vy, vz = verts_xyz[fv + vi_local]
+            rr = math.hypot(vx, vy)
+            if is_vista:
+                vista_radii.append(rr)
+            elif not is_sky and vz > -440.0 and rr > max_world_3d_r:
+                # (geometry below the ring's bottom edge Z=-440, e.g. the sealed valley floor, can never be seen past it)
+                max_world_3d_r = rr
         for ti in range(0, ic, 3):
             i0, i1, i2 = struct.unpack_from("<3H", bsp, i_ofs + (fi + ti) * 2)
             p0 = verts_xyz[fv + i0]
@@ -285,6 +313,10 @@ def audit_textures_and_materials(m) -> tuple[list[str], dict]:
                 degen_tris += 1
             elif (cx * n0[0] + cy * n0[1] + cz * n0[2]) >= 0.0:
                 ccw_tris += 1
+    if vista_radii:
+        min_vista_r = min(vista_radii)
+        if max_world_3d_r >= min_vista_r - 2.0:
+            errors.append(f"3D GEOMETRY PIERCES HORIZON RING: max_3d_radius={max_world_3d_r:.1f} >= horizon_min_r={min_vista_r:.1f}!")
 
     # Verify LightGrid (Lump 2 & Lump 3)
     n_lg_entries = lg_len // 8
@@ -464,18 +496,84 @@ def audit_playability_and_spawns(m) -> tuple[list[str], dict]:
         ("Palace St. Stephen Hall East Portal N", (-276.0, -872.0, 2.0)),
         ("Palace St. Stephen Hall East Portal S", (-276.0, -1112.0, 2.0)),
         ("Palace Stöckl Stair -> Loggia Entry", (-268.0, -828.0, 142.0)),
-        ("Kazamata Mid Cellar Tunnel Entry", (-432.0, -64.0, -126.0)),
+        ("Kazamata Mid Cellar Tunnel Entry", (-458.0, -64.0, -126.0)),
     ]
     for dname, (dx, dy, dz) in key_doorways:
         dhit = hits(dx - 15.5, dy - 15.5, dz, dx + 15.5, dy + 15.5, dz + 70.0)
         if dhit:
             errors.append(f"BLOCKED DOORWAY '{dname}' at {(dx, dy, dz)} hits brush {dhit[0].mins}..{dhit[0].maxs}")
 
+    # Simulate CoD2 1.3 PM_StepSlideMove (32x32x72 standing hull, STEPSIZE=18.0u) UP & DOWN all 14 staircases
+    # plus verify sub-terrain Z=-128..-16 East of X=-224 is hermetically sealed!
+    def find_floor_z(px: float, py: float, z_hint: float, h_box: float = 72.0):
+        # Find highest standable Z in [z_hint - 20 .. z_hint + 18.0] where [z + 0.25 .. z + h_box] is clear
+        best_z = None
+        for dz_i in range(36, -42, -1):
+            zt = z_hint + dz_i * 0.5
+            if not hits(px - 15.5, py - 15.5, zt + 0.25, px + 15.5, py + 15.5, zt + h_box):
+                if hits(px - 15.5, py - 15.5, zt - 1.5, px + 15.5, py + 15.5, zt + 0.25):
+                    best_z = zt
+                    break
+        return best_z
+
+    def sim_walk_path(waypoints: list[tuple[float, float, float]]) -> tuple[bool, str]:
+        sx, sy, sz0 = waypoints[0]
+        cur_z = find_floor_z(sx, sy, sz0)
+        if cur_z is None:
+            return False, f"start {(sx, sy, sz0)} obstructed or floating"
+        cx, cy = sx, sy
+        for tx, ty, tz_exp in waypoints[1:]:
+            dist = math.hypot(tx - cx, ty - cy)
+            steps = max(1, int(math.ceil(dist / 2.0)))
+            for s in range(1, steps + 1):
+                nx = cx + (tx - cx) * (s / steps)
+                ny = cy + (ty - cy) * (s / steps)
+                nz = find_floor_z(nx, ny, cur_z)
+                if nz is None or (nz - cur_z) > 18.01 or (cur_z - nz) > 20.0:
+                    return False, f"blocked at ({nx:.1f}, {ny:.1f}, z={cur_z:.1f} -> {nz})"
+                cur_z = nz
+            cx, cy = tx, ty
+        if abs(cur_z - waypoints[-1][2]) > 14.0:
+            return False, f"wrong final Z={cur_z:.1f} (expected {waypoints[-1][2]:.1f})"
+        return True, "ok"
+
+    stair_paths = [
+        ("S1_Baroque_Int",     [(-168.0, 96.0, 2.0), (-168.0, 160.0, 2.0), (76.0, 160.0, 128.0)]),
+        ("S2_Schulek_W",       [(330.0, 356.0, 0.0), (330.0, 572.0, 64.0)]),
+        ("S2_Schulek_E",       [(502.0, 356.0, 0.0), (502.0, 572.0, 64.0)]),
+        ("S2_West_Square",     [(-64.0, 388.0, 0.0), (-64.0, 572.0, 64.0)]),
+        ("S2_Main_Tower_Int",  [(628.0, 1212.0, 64.0), (628.0, 1280.0, 64.0), (892.0, 1280.0, 208.0)]),
+        ("S3_South_Vestry",    [(-440.0, 404.0, 0.0), (-440.0, 584.0, 64.0)]),
+        ("S3_Oratory_Int",     [(-932.0, 696.0, 64.0), (-932.0, 632.0, 64.0), (-716.0, 632.0, 176.0)]),
+        ("S4_Turul_North",     [(800.0, 376.0, 0.0), (800.0, 228.0, 40.0)]),
+        ("S4_Turul_West",      [(564.0, -64.0, 0.0), (700.0, -64.0, 40.0)]),
+        ("S5_Palace_Int",      [(-952.0, -1160.0, 0.0), (-952.0, -1248.0, 0.0), (-648.0, -1248.0, 140.0)]),
+        ("S5_Stockl_Ext",      [(-216.0, -608.0, 0.0), (-216.0, -844.0, 140.0)]),
+        ("S6_Kazamata_North",  [(-624.0, 326.0, -128.0), (-624.0, 516.0, 0.0), (-560.0, 516.0, 0.0)]),
+        ("S6_Kazamata_Mid",    [(-460.0, -64.0, -128.0), (-252.0, -64.0, 0.0)]),
+        ("S6_Kazamata_South",  [(-624.0, -404.0, -128.0), (-624.0, -636.0, 0.0)]),
+    ]
+    stairs_passed = 0
+    for sname, wps in stair_paths:
+        ok_up, msg_up = sim_walk_path(wps)
+        ok_dn, msg_dn = sim_walk_path(list(reversed(wps)))
+        if not ok_up:
+            errors.append(f"STAIR WALK-UP FAILED on '{sname}': {msg_up}")
+        if not ok_dn:
+            errors.append(f"STAIR WALK-DOWN FAILED on '{sname}': {msg_dn}")
+        if ok_up and ok_dn:
+            stairs_passed += 1
+
+    # Verify sub-terrain escape seal at X=-240, Y=-64, Z=-126..-78 (must hit solid sealing wall!)
+    if not hits(-278.0, -100.0, -124.0, -226.0, -28.0, -20.0):
+        errors.append("UNSEALED SUB-TERRAIN ESCAPE WALL at S6_Kazamata_Mid (X=-280..-224, Z=-128..-16)!")
+
     return errors, {
         "total_spawns": sum(spawn_classes.values()),
         "spawn_breakdown": spawn_classes,
         "hq_radios": len(radio_coords),
         "verified_doorways": len(key_doorways),
+        "verified_stairs": f"{stairs_passed}/{len(stair_paths)}",
         "submodels": sub_names,
     }
 
@@ -724,8 +822,8 @@ def main():
     for e in t_errs[:25]:
         print("   ", e)
 
-    print(f"\n[4] PLAYABILITY, 76 SPAWNS, 5 GAMETYPES & 13 KEY DOORWAYS AUDIT: {len(p_errs)} issues")
-    print(f"    Spawns={p_info['total_spawns']} {p_info['spawn_breakdown']} | HQ Radios={p_info['hq_radios']} | Doorways={p_info['verified_doorways']}")
+    print(f"\n[4] PLAYABILITY, 76 SPAWNS, 5 GAMETYPES, 14 STAIRCASES & 13 KEY DOORWAYS AUDIT: {len(p_errs)} issues")
+    print(f"    Spawns={p_info['total_spawns']} {p_info['spawn_breakdown']} | HQ Radios={p_info['hq_radios']} | Doorways={p_info['verified_doorways']} | Stairs={p_info['verified_stairs']}")
     for e in p_errs[:25]:
         print("   ", e)
 

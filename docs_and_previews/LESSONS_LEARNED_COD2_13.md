@@ -60,3 +60,26 @@ Ez a dokumentum rögzíti a `mp_budavar` (`zzz_mp_budavar.iwd`) valós CoD2 1.3 
   - **3. réteg (Pesti Műemlékek & Budai-hegyek):** teljes 3D Országház (szárnyak, neogótikus fiálék, 12-szögű kupola + huszártorony `Z=+336`-ig), Szent István-bazilika kupola és ikertornyok, Dunakorzó paloták és többsoros belvárosi 3D háztömbök, délen 3D Gellért-hegy dolomitszirt az 1943-as Citadellával (1947-es szobor nélkül), nyugaton 3 átlapolódó 3D budai hegygerinc a János-hegyi Erzsébet-kilátóval.
   - **4. réteg (`R = 4250` 16-szögű hengeres horizontgyűrű):** a 4 világtáj-panoráma `96px`-es ciklikus koszinuszos oldal-összemosással (`Kelet→Dél→Nyugat→Észak→Kelet`), a felső `28%` sima beleolvadásával a `sky_toujane` kékjébe (`RGB 184,212,242`), és ezzel összehangolt `setExpFog(0.000050, 0.75, 0.84, 0.95, 0)` távoli párával.
 
+
+## 10. Lépcsőhibák: „nehéz felmenni” és „a lépcső alatt ki lehet lépni a mapról” (`v1.4`)
+- **Gyökérokok (14 lépcső auditja):**
+  1. A régi `add_stairs` lebegő, üreges fokokat épített → a fokok alatt üreg maradt, ahová be lehetett csúszni, és ahonnan ki lehetett jutni a pályáról.
+  2. A `add_sloped_wedge` rámpák `caulk` (`CONTENTS_SOLID`) anyagot kaptak `clip_player` helyett, ráadásul a clip-lapok renderelődtek is.
+  3. 4 belső lépcső első foka csak 2–8u-ra kezdődött a faltól, pihenő nélkül → a játékos a falnak ütközve nem tudott „ráfutni”, a 2. fok (+24u) meghaladta a 18u STEPSIZE-t.
+  4. Bútor (könyvespolc, asztal, szék) állt a lépcső aljában/tetején; a Kazamata északi lépcsője zsákutcában (templomlábazat) végződött; a középső lépcső rossz tengelyen futott (nz 0.659 → csúszós), alatta zárás nélküli `Z=-128..-16` üreggel.
+- **Kötelező szabályok (`v1.4+`):**
+  - `add_stairs(solid_under=True, player_clip_ramp=True)`: minden fok alá tömör kitöltés, a fokok orrélein át láthatatlan `clip_player` (`0x10000`) rámpa + felső `clip_player` sapka → sima feljutás, a golyók a valódi fokokat találják.
+  - Minden lépcső előtt és után **≥ 40–48u sík pihenő**; a födém-kivágás pontosan a lépcső alaprajzát kövesse; a mennyezet csak ott nyíljon, ahol `z_lépcső + 72 > födém alja`.
+  - Rámpa-normál **`nz ≥ 0.72`** (≈ 44°), különben a CoD2 csúszósnak (nem járhatónak) veszi; ha kell, hosszabbítsd meg a lépcsőt (pl. Stöckl: 144u → 180u futás, nz 0.717 → 0.79).
+  - A föld alatti üregeket (pl. `Z=-128..-16`) a lépcső alatt és mellett **hermetikusan le kell zárni**; a pihenő alatti üreget `caulk` tömbbel ki kell tölteni.
+  - Perem-`clip_player` dobozok az alapkőzetig érjenek (`Z -192..640`); merlonok, mellvédek, lőrések, szobortalapzat tetejére láthatatlan `clip_player` (a golyót nem állítja meg).
+  - QA: 14 lépcsős `PM_StepSlideMove` fel/le szimuláció waypointokkal, ajtónyílás-teszt, „sub-terrain seal” box teszt — a waypointok ne súrolják a szomszédos épületek lábazatát (32u széles hitbox!).
+
+## 11. Ég + budapesti körkép egybeolvasztása, „ne legyen összevágott képek hatása” (`v1.4`)
+- **CoD2 korlát:** saját skybox nem fordítható biztonságosan (az ég a `gameFlags & 8`-on múlik) → a gyári `sky_toujane` marad, a horizontgyűrű pedig **`phong_blend`** materialt kap (a gyári `a_training_target` 1:1 bájtjai: `+0x0c=(3,28,1,1)`, `+0x14=(0,2,32)`, `+0x18=4`, `stateBits=(0x28128965, 0x4)`, sampler `0x30`) → a sortKey 28 miatt az ég UTÁN rajzolódik, és a DXT5 alfa valódi átlátszóságot ad.
+- **DXT5 alfa:** a gerinc alatt `alpha=255`, felette 14–22px koszinuszos átmenet `0`-ra; az `alpha=0` pixelek RGB-je a horizont párája (premultiplikált/alfa-súlyozott mipek, különben sötét szegély). **Csapda (`v1.4` közben):** a `build_entry` `.convert("RGB")`-vel eldobta az alfát — `world_blend`-nél RGBA-t kell megőrizni!
+- **Egyetlen folytonos 360°-os, szemmagasságú (0° pitch) 4096×512 panoráma**, 4×1024×512 szeletre vágva, bitre azonos határoszlopokkal (0 px varrat); a Duna irányszögei egyezzenek a 3D Duna-mederrel (+50..+70° és −52..−70°).
+- **Légköri perspektíva:** a ~4450u-ra lévő panorámát 28%-kal deszaturálni és 20%-kal a horizont párája felé húzni; `setExpFog(0.000090, 0.78, 0.85, 0.93)` a gyűrű színével egyezzen.
+- **Szögletesség ellen `SmoothMesh`:** indexelt, simított normálú háromszöghálók (domborzat-heightfield, forgatott kupolák, tetszőleges szögben elforgatott háztömbök, ív-szalag hidak/rakpartok, 64-szegmenses hengeres horizontgyűrű `R=4450`, `Z −440..760`), saját K×K lightmap-folttal (csúcsfény-splat + lyukkitöltés), **CW** BSP indexekkel és **CCW** WebGL indexekkel, Gram–Schmidt-ortonormált tangens/binormál.
+- **Csapda (`v1.4` közben):** a `SmoothMesh` lista feltöltése önmagában semmit sem ér — a `compile_d3dbsp`-nek ténylegesen TriangleSoupként ki kell írnia (anyag-regisztráció, lightmap-folt, `≤10000` csúcs / `≤28000` index darabolás). Ellenőrizd a BSP statisztikában (felületszám, csúcsszám) is!
+- Minden diorama-geometria `R ≤ 4380 < 4450` (a gyűrű elé), a gyűrű alsó éle alatti völgytalaj kivételével; QA-kapu: „horizon pierce” csak `Z > −440` csúcsokra.
