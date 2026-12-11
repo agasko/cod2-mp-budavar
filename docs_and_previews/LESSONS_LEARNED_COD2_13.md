@@ -83,3 +83,13 @@ Ez a dokumentum rögzíti a `mp_budavar` (`zzz_mp_budavar.iwd`) valós CoD2 1.3 
 - **Szögletesség ellen `SmoothMesh`:** indexelt, simított normálú háromszöghálók (domborzat-heightfield, forgatott kupolák, tetszőleges szögben elforgatott háztömbök, ív-szalag hidak/rakpartok, 64-szegmenses hengeres horizontgyűrű `R=4450`, `Z −440..760`), saját K×K lightmap-folttal (csúcsfény-splat + lyukkitöltés), **CW** BSP indexekkel és **CCW** WebGL indexekkel, Gram–Schmidt-ortonormált tangens/binormál.
 - **Csapda (`v1.4` közben):** a `SmoothMesh` lista feltöltése önmagában semmit sem ér — a `compile_d3dbsp`-nek ténylegesen TriangleSoupként ki kell írnia (anyag-regisztráció, lightmap-folt, `≤10000` csúcs / `≤28000` index darabolás). Ellenőrizd a BSP statisztikában (felületszám, csúcsszám) is!
 - Minden diorama-geometria `R ≤ 4380 < 4450` (a gyűrű elé), a gyűrű alsó éle alatti völgytalaj kivételével; QA-kapu: „horizon pierce” csak `Z > −440` csúcsokra.
+
+## 12. Organikus szobor (v1.5 – Szent István lovasszobor) tanulságai
+- XModel helyett SDF-modellezés (ellipszoidok, kúpos kapszulák, smooth-union) → vektorizált Surface Nets → Taubin-simítás → visszavetítés az SDF felületre; SmoothMesh TriangleSoupként a BSP-be. Nincs külső eszköz/formátum-kockázat.
+- Vékony héjak (palást) vastagsága legyen ≥ 2 voxel, különben lyukas lesz a háló.
+- A felületre vetítés lépését korlátozni kell (max ~0.6 voxel / iteráció, túl messze került vertex visszaállítása), különben tüske-artefaktok keletkeznek.
+- Minden háromszöget az SDF-normál szerint orientálni, és eldobni a szálkás (|cross|² < 4e-3) és a "hajtott" háromszögeket, ahol a geometriai normál BÁRMELY csúcsnormállal ellentétes — különben a QA (és a motor) CCW/degenerált háromszöget lát.
+- Lightmap: a hálót 6 domináns-normál klaszterre bontani, mindegyik saját síkvetítéses KxK patch-et kap (az átfedő, azonos irányú felületek hasonló napfényt kapnak → elfogadható).
+- Domborművek: generált relief-kép luminanciájából elmosott magasságtérkép → valódi elmozdított rács (max ~2.6u), szélein 0-ra lecsengetve, 0.35u-val a falsík előtt (nincs Z-fight), kerettel.
+- Szobor nem ütközik; a clip_player burok fedje a legmagasabb pontot is (kereszt).
+- Költség: ~26k tri szobor + 3×7k relief → össz. 120k tri / 140k vertex, bőven a limiteken belül.

@@ -1524,6 +1524,25 @@ def tex_cliff_rock() -> Image.Image:
     return bake_relief(rgb, height * 3.0, strength=0.48, ao=ao)
 
 
+def tex_bronze_patina() -> Image.Image:
+    """Seamless cast-bronze statue surface: warm dark bronze, rubbed highlights, verdigris rain streaks."""
+    W, H = 512, 512
+    n1 = _periodic_fbm(H, W, seed=211)
+    n2 = _periodic_fbm(H, W, seed=212, octaves=(8, 16, 32, 64, 128), weights=(0.30, 0.26, 0.20, 0.14, 0.10))
+    # Vertical rain-wash streaks (periodic in X, smooth in Y)
+    streak = _periodic_fbm_aniso(H, W, seed=213, specs=((64, 4, 0.55), (128, 8, 0.30), (32, 2, 0.15)))
+    verd = np.clip((0.55 * streak + 0.45 * n1 - 0.48) / 0.30, 0.0, 1.0) ** 1.4
+    rub = np.clip((n2 - 0.62) / 0.25, 0.0, 1.0)
+    base = np.stack([88.0 + 30.0 * n1, 66.0 + 20.0 * n1, 44.0 + 12.0 * n1], axis=-1)
+    green = np.array([78.0, 124.0, 104.0], dtype=np.float32)
+    gold = np.array([156.0, 118.0, 70.0], dtype=np.float32)
+    rgb = base * (1.0 - verd[..., None] * 0.78) + green * (verd[..., None] * 0.78)
+    rgb = rgb * (1.0 - rub[..., None] * 0.35) + gold * (rub[..., None] * 0.35)
+    height = 0.6 * n2 + 0.4 * n1
+    ao = 0.80 + 0.20 * n1
+    return bake_relief(rgb.astype(np.float32), height * 1.2, strength=0.22, ao=ao)
+
+
 def tex_copper_slate() -> Image.Image:
     W, H = 512, 512
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -1969,6 +1988,15 @@ def main():
     ]
     for mname, img, sz, sflag, tscale in procedural_specs:
         build_entry(mname, img, sz, True, False, "world_opaque", sflag, CONTENTS_SOLID, tscale, seam_blend=False)
+
+    # 3b. v1.5 St Stephen equestrian statue: cast bronze patina (tiled) + Stróbl limestone relief panel (clamped)
+    build_entry("budavar_bronze_patina", tex_bronze_patina(), (512, 512), True, False, "world_opaque", SURF_METAL, CONTENTS_SOLID, (64, 64))
+    relief_src = Image.open(find_artifact_img("strobl_relief_panel")).convert("RGB")
+    rw, rh = relief_src.size
+    crop_w = min(rw, rh * 2)
+    crop_h = min(rh, crop_w // 2)
+    relief_src = relief_src.crop(((rw - crop_w) // 2, (rh - crop_h) // 2, (rw - crop_w) // 2 + crop_w, (rh - crop_h) // 2 + crop_h))
+    build_entry("budavar_strobl_relief", relief_src, (1024, 512), True, True, "world_opaque", SURF_ROCK, CONTENTS_SOLID, (76, 38))
 
     # 4. Authentic 1943 Hungarian Street Posters & District I Enamel Street Signs
     build_entry("budavar_poster_legoltalom", make_poster_legoltalom(),       (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (64, 64))

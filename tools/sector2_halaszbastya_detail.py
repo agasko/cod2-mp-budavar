@@ -23,6 +23,10 @@ All sealing hulls use structural flag 0; all decorative micro-brushes carry CoD2
 
 import math
 from d3dbsp_compiler import CoD2MapBuilder
+from statue_szent_istvan import add_st_stephen_statue, add_relief_panel
+
+# Surface-Nets voxel size (CoD units) for the sculpted St Stephen statue (1.2u -> ~25k triangles)
+STATUE_STEP = 1.2
 
 
 def _add_pierced_balustrade_x(
@@ -434,7 +438,7 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     FLOOR_INT = "mtl_caen_floor_int_stone_01"
     STAIR_TOP = "mtl_caen_stair_run_ext_01"
     STAIR_RISE = "mtl_caen_stair_rise_ext_01"
-    BRONZE = "mtl_caen_roof_slatebluegray_01"
+    BRONZE = "budavar_bronze_patina"
     WOOD = "duhoc_wood_beam1"
 
     # =========================================================================
@@ -973,19 +977,30 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
         m.add_detail_box(pcx, pcy, 86.0, pcx + 4.0, pcy + 4.0, 130.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=False)
         m.add_detail_box(pcx - 1.5, pcy - 1.5, 130.0, pcx + 5.5, pcy + 5.5, 136.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=16.0, collide=False)
 
-    # 4 Carved Relief Panel Frames on N/S/E/W faces of Tier 2 [Z=90..126]
-    # West & East relief panels
-    m.add_detail_box(161.0, 844.0, 90.0, 164.0, 932.0, 126.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    # 4 Carved Relief Panels on Tier 2 (v1.5: real 3D displaced Stróbl reliefs on S/N/W, trim plaque on E above the ledge)
     m.add_detail_box(276.0, 862.0, 112.0, 279.0, 914.0, 130.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    # South & North relief panels
-    m.add_detail_box(182.0, 821.0, 90.0, 258.0, 824.0, 126.0, TRIM, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(182.0, 952.0, 90.0, 258.0, 955.0, 126.0, TRIM, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    add_relief_panel(m, "ny", 824.0, 182.0, 258.0, 90.0, 126.0)
+    add_relief_panel(m, "py", 952.0, 182.0, 258.0, 90.0, 126.0)
+    add_relief_panel(m, "nx", 164.0, 852.0, 924.0, 90.0, 126.0)
+    # Moulded frames around each relief (3.5u proud, back faces caulked against the pedestal)
+    for face, fixed, a0, a1 in (("ny", 824.0, 182.0, 258.0), ("py", 952.0, 182.0, 258.0), ("nx", 164.0, 852.0, 924.0)):
+        out = {"ny": -3.5, "py": 3.5, "nx": -3.5}[face]
+        f0, f1 = min(fixed, fixed + out), max(fixed, fixed + out)
+        back = {"ny": "py", "py": "ny", "nx": "px"}[face]
+        all_f = ("nx", "px", "ny", "py", "nz", "pz")
+        for (u0, u1, z0, z1, drop) in ((a0 - 4.0, a1 + 4.0, 126.0, 130.0, ()), (a0 - 4.0, a1 + 4.0, 86.0, 90.0, ()),
+                                        (a0 - 4.0, a0, 90.0, 126.0, ("nz", "pz")), (a1, a1 + 4.0, 90.0, 126.0, ("nz", "pz"))):
+            vis = tuple(f for f in all_f if f != back and f not in drop)
+            if face == "nx":
+                m.add_detail_box(f0, u0, z0, f1, u1, z1, TRIM, visible_faces=vis, tex_scale=16.0, collide=False)
+            else:
+                m.add_detail_box(u0, f0, z0, u1, f1, z1, TRIM, visible_faces=vis, tex_scale=16.0, collide=False)
 
     # Overhanging 2-Tier Pedestal Cornice [Z=136..148]
     m.add_detail_box(158.0, 818.0, 136.0, 282.0, 958.0, 142.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0)
     m.add_detail_box(154.0, 814.0, 142.0, 286.0, 962.0, 148.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
     # v1.4 anti-exploit: invisible player clip hull around the upper statue tiers (no camping on the horse)
-    m.add_box(154.0, 814.0, 110.0, 286.0, 962.0, 296.0, mat_all="clip_player", render=False, detail=True)
+    m.add_box(154.0, 814.0, 110.0, 286.0, 962.0, 320.0, mat_all="clip_player", render=False, detail=True)
 
     # Tier 3: Upper Sculpted Limestone Plinth [X=180..260, Y=836..940, Z=148..194] + Bronze Base Cap [Z=194..200]
     m.add_detail_box(180.0, 836.0, 148.0, 260.0, 940.0, 194.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
@@ -995,35 +1010,10 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
         m.add_detail_box(260.0, py_s, 152.0, 262.0, py_s + 8.0, 190.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
     m.add_detail_box(176.0, 832.0, 194.0, 264.0, 944.0, 200.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
 
-    # Tier 4: Micro-Sculpted 3D Bronze Equestrian Statue of King St. Stephen (facing South -Y, Z = 200 .. 296)!
-    # 4 Bronze Horse Legs [Z=200..226]
-    for lx in (202.0, 232.0):
-        for ly in (852.0, 912.0):
-            m.add_detail_box(lx, ly, 200.0, lx + 6.0, ly + 8.0, 226.0, BRONZE, visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
-    # Horse Barrel Torso & Royal Saddlecloth [X=198..242, Y=848..924, Z=226..248]
-    m.add_detail_box(198.0, 848.0, 226.0, 242.0, 924.0, 248.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
-    # Draped Saddlecloth Flanks [Z=218..244]
-    m.add_detail_box(195.0, 868.0, 218.0, 198.0, 904.0, 244.0, TRIM, visible_faces=("nx", "ny", "py", "nz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(242.0, 868.0, 218.0, 245.0, 904.0, 244.0, TRIM, visible_faces=("px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
-    # Flowing Bronze Horse Tail at North end (+Y) [X=215..225, Y=924..934, Z=212..244]
-    m.add_detail_box(215.0, 924.0, 212.0, 225.0, 934.0, 244.0, BRONZE, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    # Arched Horse Neck & Sculpted Horse Head at South end (-Y) [Z=244..268]
-    m.add_detail_box(211.0, 842.0, 244.0, 229.0, 862.0, 264.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(213.0, 830.0, 250.0, 227.0, 842.0, 262.0, BRONZE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=16.0, collide=False)
-    # King St. Stephen's Seated Torso, Flowing Coronation Mantle & Holy Crown [Z=248..284]
-    m.add_detail_box(206.0, 874.0, 248.0, 234.0, 902.0, 274.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-    # Coronation Mantle Cape [Y=902..910, Z=248..270]
-    m.add_detail_box(208.0, 902.0, 248.0, 232.0, 910.0, 270.0, TRIM, visible_faces=("nx", "px", "py", "pz"), tex_scale=16.0, collide=False)
-    # Head & Hungarian Holy Crown (Szent Korona) [Z=274..286]
-    m.add_detail_box(214.0, 882.0, 274.0, 226.0, 894.0, 283.0, BRONZE, visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
-    m.add_detail_box(213.0, 881.0, 283.0, 227.0, 895.0, 287.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    # Raised Right Arm holding the Tall Apostolic Double Cross (Apostoli kettőskereszt) [Z=248..300] (arms split outside X[199..202]!)
-    m.add_detail_box(198.0, 884.0, 256.0, 206.0, 892.0, 270.0, BRONZE, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(199.0, 886.0, 248.0, 202.0, 889.0, 300.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(193.0, 886.0, 286.0, 199.0, 889.0, 289.0, STONE, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(202.0, 886.0, 286.0, 208.0, 889.0, 289.0, STONE, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(195.0, 886.0, 293.0, 199.0, 889.0, 296.0, STONE, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(202.0, 886.0, 293.0, 206.0, 889.0, 296.0, STONE, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    # Tier 4 (v1.5): Sculpted bronze equestrian statue of King St. Stephen (Stróbl, 1906) facing South (-Y):
+    # SDF-modelled horse + crowned rider + coronation mantle + apostolic double cross, ~25k smooth triangles.
+    _stephen = add_st_stephen_statue(m, MCX, 888.0, 200.0, facing="-y", step=STATUE_STEP)
+    print(f"    [S2] St Stephen statue: {_stephen['verts']} verts, {_stephen['tris']} tris (SmoothMesh, bronze patina)")
 
     # =========================================================================
     # 7. COURTYARD MICRO-COVERS, CARVED STONE BENCHES & WWII EMPLACEMENTS
