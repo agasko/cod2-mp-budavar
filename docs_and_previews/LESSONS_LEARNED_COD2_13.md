@@ -148,5 +148,15 @@ Ez a dokumentum rögzíti a `mp_budavar` (`zzz_mp_budavar.iwd`) valós CoD2 1.3 
 - **Vertex-keret menedzsment az 524 288-as határ közelében:**
   - A Sector 0 elavult placeholder blokkjainak (régi Clark Ádám tér domb, régi Bazilika, Gresham, Vigadó) eltávolításával a teljes `v2.0` pálya **491 140 / 524 288 vertexen** (`33 148` szabad tartalékkal), **`5 / 31`** lightmap-oldalon és **`56 PASS / 0 WARN / 0 FAIL`** tudásbázis-audittal zárt.
 
+## 19. Nulla configstring-szivárgású `[F]` UX Easter Eggek & CoD2 1.3 HUD-szabályok (v2.1)
+- **KRITIKUS CoD2 vs. CoD4 különbség (minitérkép):** a `maps\mp\_compass::setupMiniMap(...)` **CoD4/WaW funkció**, CoD2 1.3-ban NEM létezik (`unknown function` szerverhiba lenne!). CoD2 1.3-ban taktikai felülnézeti térképet **`kind="2d"` `precacheShader("budavar_tactical_map")` + `newClientHudElem(player)`** segítségével kell megjeleníteni (pl. az 1943-as tiszti térképasztalnál `[F]`-fel 6,5 mp-re nyitható, lövésre vagy újabb `[F]`-re azonnal bezáródó HUD-rétegként).
+- **Nulla `CS_LOCALIZEDSTRINGS` configstring-szivárgás `[F]` promptoknál:**
+  - Dinamikus `hudElem setText(...)` hívásokat SOHA ne használjunk tömegesen MP-ben (minden egyedi string véglegesen foglal egy configstring slotot).
+  - Megoldás: egyetlen újrafelhasználható 2D HUD réztábla shader (`budavar_use_hint`, `256×64`, `2` `precacheShader` összesen `< 5` PAM-limit!) jelenik meg közelségre, a 12 műemlék történelmi felirata és a `7/7 Budavár Felfedező` visszajelzés pedig tiszta 7-bites ASCII `iprintln` / `iprintlnbold` hívással megy (`0` configstring-foglalás, nincs `ő/ű` üres-négyzet hiba angol CoD2 klienseken sem!).
+- **Ütközésmentes `[F]` élmény SD-ben és többemeletes épületekben:**
+  - Minden `[F]` pontnak külön `z_min..z_max` emelet-sávja, felfutó élű `useButtonPressed()` észlelése, cooldown-ja és explicit SD `bombzone` A/B kizárása van, így a bomba telepítése/hatástalanítása sosem ütközik szobor-vizsgálattal.
+- **Lövésre konduló harang & holló (`trigger_damage`):** `m.add_trigger_box(..., classname="trigger_damage")` két origin-lokális `*6`/`*7` submodellel + `.map` `origin` brushsal (`0` extra vertex, `58 PASS / 0 WARN / 0 FAIL`!).
+
+
 
 

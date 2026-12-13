@@ -2,6 +2,7 @@ main()
 {
 	maps\mp\mp_budavar_fx::main();
 	maps\mp\_load::main();
+	maps\mp\mp_budavar_easter_eggs::main();
 
 	game["allies"] = "american";
 	game["axis"] = "german";

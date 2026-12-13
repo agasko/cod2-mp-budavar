@@ -3785,6 +3785,705 @@ def tex_posta_sign() -> Image.Image:
     return bake_relief(arr, h_field * 2.2, strength=0.28, ao=0.72 + 0.28 * plate_m)
 
 
+def tex_hud_use_hint() -> Image.Image:
+    """
+    1943 vintage Budapest dark-mahogany & gilded-brass rounded HUD prompt plaque (256x64 RGBA, 2d, clamped, no_mips):
+    - Rendered at 4x (1024x256) with analytical rounded-rect SDF alpha mask (alpha=0 outside rounded corners,
+      RGB locked to warm burnished brass (168, 128, 58) outside edge so zero dark fringe under DXT5/bilinear!).
+    - Crisp double gold filigree frame, corner brass rivets, subtle mahogany sheen & pure 7-bit ASCII uppercase
+      centered typography: '[F]  MEGVIZSGALAS / HASZNALAT'.
+    """
+    S = 4
+    W, H = 256 * S, 64 * S  # 1024 x 256
+    ZERO_RGB = np.array([168.0, 128.0, 58.0], dtype=np.float32)
+
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    cx, cy = (W - 1) * 0.5, (H - 1) * 0.5
+
+    # Exact rounded-rectangle SDF (outer margin 6px at 4x = 1.5px at 1x, corner radius 52px at 4x = 13px at 1x)
+    pad = 8.0
+    rad = 52.0
+    hx = cx - pad - rad
+    hy = cy - pad - rad
+    qx = np.abs(xx - cx) - hx
+    qy = np.abs(yy - cy) - hy
+    sdf = np.hypot(np.maximum(qx, 0.0), np.maximum(qy, 0.0)) + np.minimum(np.maximum(qx, qy), 0.0) - rad
+
+    # Rich dark-mahogany lacquer interior with subtle horizontal wood grain & soft vertical convex sheen
+    n_grain = _periodic_fbm(H, W, seed=411, octaves=(4, 12, 32, 64), weights=(0.35, 0.30, 0.20, 0.15))
+    wood_wave = 0.5 + 0.5 * np.sin((yy / 22.0) * 2.0 * np.pi + 3.2 * n_grain)
+    v_norm = yy / float(H - 1)
+    u_norm = xx / float(W - 1)
+    top_sheen = np.exp(-((v_norm - 0.24) / 0.26) ** 2)
+    center_glow = np.exp(-(((u_norm - 0.5) / 0.44) ** 2 + ((v_norm - 0.46) / 0.48) ** 2))
+    edge_vig = np.clip((-sdf) / 38.0, 0.0, 1.0)
+
+    mahog = np.zeros((H, W, 3), dtype=np.float32)
+    mahog[:, :, 0] = (46.0 + 18.0 * top_sheen + 12.0 * center_glow + 8.0 * wood_wave) * (0.76 + 0.24 * edge_vig)
+    mahog[:, :, 1] = (20.0 + 10.0 * top_sheen +  7.0 * center_glow + 4.0 * wood_wave) * (0.74 + 0.26 * edge_vig)
+    mahog[:, :, 2] = (15.0 +  6.0 * top_sheen +  4.0 * center_glow + 3.0 * wood_wave) * (0.72 + 0.28 * edge_vig)
+
+    # Metallic burnished-brass outer bezel bevel (sdf in [-18 .. +2]) so rounded rim has real 3D gold luster
+    bevel_gold = np.zeros((H, W, 3), dtype=np.float32)
+    # Top edge catches bright champagne-gold light, bottom catches deep antique bronze
+    rim_light = np.clip(0.55 - 0.45 * ((yy - cy) / (H * 0.48)) + 0.18 * np.cos((xx - cx) * np.pi / (W * 0.45)), 0.15, 1.0)
+    bevel_gold[:, :, 0] = 148.0 + 96.0 * rim_light
+    bevel_gold[:, :, 1] = 108.0 + 88.0 * rim_light
+    bevel_gold[:, :, 2] = 42.0  + 56.0 * rim_light
+
+    # Fill exterior (sdf > -10) with clean warm brass/gold RGB BEFORE drawing inner filigree & text -> ZERO dark fringe!
+    is_outer_rim = sdf >= -14.0
+    rgb_bg = np.where(is_outer_rim[:, :, None], bevel_gold, mahog)
+    # Subtle dark engraved channel just inside the outer brass bezel (sdf in [-20 .. -14])
+    in_channel = (sdf >= -20.0) & (sdf < -14.0)
+    rgb_bg = np.where(in_channel[:, :, None], rgb_bg * 0.52, rgb_bg)
+
+    rgb_img = Image.fromarray(np.clip(rgb_bg, 0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(rgb_img)
+
+    gold_hi = (248, 214, 114)
+    gold_md = (206, 162, 66)
+    gold_dk = (128, 92, 32)
+    ivory   = (252, 244, 224)
+    shadow  = (18, 9, 6)
+
+    # Outer fine brass highlight line & recessed dark trim line
+    d.rounded_rectangle([12, 12, W - 13, H - 13], radius=48, outline=gold_hi, width=3)
+    d.rounded_rectangle([22, 22, W - 23, H - 23], radius=40, outline=gold_dk, width=3)
+
+    # Inner double gold filigree frame
+    d.rounded_rectangle([32, 32, W - 33, H - 33], radius=32, outline=gold_md, width=4)
+    d.rounded_rectangle([42, 42, W - 43, H - 43], radius=24, outline=gold_hi, width=2)
+
+    # 4 corner gilded brass rivets with subtle dark socket & specular highlight
+    for rx, ry in ((58, 58), (W - 58, 58), (58, H - 58), (W - 58, H - 58)):
+        d.ellipse([rx - 10, ry - 10, rx + 10, ry + 10], fill=shadow, outline=gold_dk, width=2)
+        d.ellipse([rx - 7, ry - 7, rx + 7, ry + 7], fill=gold_md, outline=gold_hi, width=2)
+        d.ellipse([rx - 3, ry - 4, rx + 1, ry], fill=(255, 240, 180))
+
+    # Subtle 1943 filigree diamond finials centered on top & bottom inner frame bars
+    for fy in (32, H - 33):
+        d.line([(W // 2 - 76, fy), (W // 2 + 76, fy)], fill=gold_hi, width=4)
+        d.polygon([
+            (W // 2, fy - 9), (W // 2 + 16, fy),
+            (W // 2, fy + 9), (W // 2 - 16, fy),
+        ], fill=gold_hi, outline=gold_dk, width=2)
+        for dx_dot in (-54, 54):
+            d.ellipse([W // 2 + dx_dot - 4, fy - 4, W // 2 + dx_dot + 4, fy + 4], fill=gold_hi)
+
+    # Subtle gilded side flourish brackets framing the text
+    for sgn in (-1, 1):
+        bx = W // 2 + sgn * 462
+        d.polygon([
+            (bx, H // 2 - 9), (bx + sgn * 7, H // 2),
+            (bx, H // 2 + 9), (bx - sgn * 7, H // 2),
+        ], fill=gold_md, outline=gold_hi)
+
+    # Crisp centered pure 7-bit ASCII uppercase typography: '[F]  MEGVIZSGALAS / HASZNALAT'
+    f_txt = ImageFont.truetype(FONT_SANS_B, 45)
+    prefix = "[F]"
+    suffix = "  MEGVIZSGALAS / HASZNALAT"
+    full_s = prefix + suffix
+    bb_full = f_txt.getbbox(full_s)
+    full_w = bb_full[2] - bb_full[0]
+    bb_pre = f_txt.getbbox(prefix)
+    pre_adv = f_txt.getlength(prefix)
+    x_start = (W - full_w) * 0.5 - bb_full[0]
+    y_mid = H * 0.505
+
+    # Subtle recessed keycap highlight behind [F]
+    kb_x0 = x_start + bb_pre[0] - 9
+    kb_x1 = x_start + pre_adv + 7
+    d.rounded_rectangle([kb_x0, y_mid - 31, kb_x1, y_mid + 29], radius=10, fill=(68, 34, 18), outline=gold_md, width=3)
+
+    # Deep espresso drop shadow + crisp gold '[F]' + crisp luminous ivory '  MEGVIZSGALAS / HASZNALAT'
+    d.text((x_start + 3, y_mid + 4), full_s, font=f_txt, fill=shadow, anchor="lm")
+    d.text((x_start, y_mid), prefix, font=f_txt, fill=(255, 222, 118), anchor="lm")
+    d.text((x_start + pre_adv, y_mid), suffix, font=f_txt, fill=ivory, anchor="lm")
+
+    # Analytical anti-aliased SDF alpha mask: smooth 1.25px feather at final 256x64 (5px at 4x),
+    # alpha=248 inside mahogany body, alpha=255 on brass rim/frame/text, alpha=0 outside rounded corners!
+    outer_cov = np.clip((1.5 - sdf) / 4.5, 0.0, 1.0)
+    inner_alpha = np.where(sdf >= -44.0, 255.0, 246.0)
+    alpha_4x = np.clip(np.round(outer_cov * inner_alpha), 0.0, 255.0).astype(np.uint8)
+
+    rgb_4x = np.asarray(rgb_img, dtype=np.uint8)
+    # Lock alpha==0 exterior pixels strictly to warm brass ZERO_RGB before alpha-weighted 4x downsample
+    rgb_4x_f = rgb_4x.astype(np.float32)
+    rgb_4x_f = np.where(alpha_4x[:, :, None] == 0, ZERO_RGB[None, None, :], rgb_4x_f)
+    rgba_4x = Image.fromarray(
+        np.concatenate([np.clip(np.round(rgb_4x_f), 0, 255).astype(np.uint8), alpha_4x[:, :, None]], axis=2),
+        "RGBA",
+    )
+    return _resize_rgba_alpha_weighted(rgba_4x, (256, 64), mist_rgb=(168.0, 128.0, 58.0))
+
+
+def tex_tactical_map() -> Image.Image:
+    """
+    Authentic 1943 Vintage Hungarian Military Top-Down Tactical Map of mp_budavar (512x512 RGBA, 2d, clamped, no_mips):
+    Rendered at 2x (1024x1024) on aged sepia-parchment cartography with ornate double ink border, subtle paper grain,
+    and exact isotropic projection of real playable map bounds X in [-1024..+960], Y in [-1344..+1344] (North=+Y, East=+X):
+      - East Danube blue waterfront strip (X > 960) labeled 'DUNA' + Castle Hill slope hachures
+      - Halaszbastya & Fotorony (NE) + Szent Istvan statue & red circle 'A' (Bombzone A at 344, 888)
+      - Matyas-templom (NW) & Szentharomsag ter / oszlop (-80, 880)
+      - Tarnok utca hub, Ruszwurm / Barokk Polgarhaz & 1943 Telefonfulke (-340, -340)
+      - Dunai Bastyasetany & Turul (886, -398)
+      - Habsburg-kapu, Hunyadi-udvar & Matyas kutja + red circle 'B' (Bombzone B at 392, -888)
+      - Oroszlanos-kapu (192, -1228) & Szent Istvan-terem (SW Palace)
+      - Dashed brown underground Budavari Kazamata tunnel with 3 stairwell icons
+      - Vintage compass rose (E / K / D / NY), top cartouche 'BUDAVAR 1943 - TAKTIKAI TERKEP',
+        tactical legend + scale bar, and 7 subtle golden stars marking the 7 Budavar Explorer landmarks.
+    """
+    W, H = 1024, 1024  # 2x supersampled -> LANCZOS downsample to 512x512 RGBA
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+
+    # Exact isotropic world -> 1024px pixel mapping for playable bounds X in [-1024..+960], Y in [-1344..+1344]:
+    # Y=+1344 -> py=134, Y=-1344 -> py=946 (span=812px => scale = 812/2688 = 0.3020833 px/u)
+    # X=-1024 -> px=90,  X=+960  -> px=689.3 (leaving px=689..982 for Várhegy slope, DUNA river, Compass & Legend!)
+    SCALE = 812.0 / 2688.0
+    PX_XMIN = 90.0
+    PY_YMAX = 134.0
+
+    def w2p(wx: float, wy: float) -> tuple[float, float]:
+        return (PX_XMIN + (wx + 1024.0) * SCALE, PY_YMAX + (1344.0 - wy) * SCALE)
+
+    def wbox(x0: float, y0: float, x1: float, y1: float) -> list[float]:
+        px0, py_bot = w2p(x0, y0)
+        px1, py_top = w2p(x1, y1)
+        return [px0, py_top, px1, py_bot]
+
+    # -------------------------------------------------------------------------
+    # 1. AGED 1943 SEPIA-PARCHMENT PAPER SUBSTRATE + SUBTLE FOLD CREASES
+    # -------------------------------------------------------------------------
+    n_macro = _periodic_fbm(H, W, seed=421, octaves=(4, 8, 16, 32), weights=(0.40, 0.30, 0.18, 0.12))
+    n_fiber = _periodic_fbm(H, W, seed=422, octaves=(32, 64, 128, 256), weights=(0.30, 0.30, 0.25, 0.15))
+
+    # Warm archival sepia-cream parchment with soft edge aging vignette
+    edge_d = np.minimum(np.minimum(xx, W - 1.0 - xx), np.minimum(yy, H - 1.0 - yy))
+    vig = 0.85 + 0.15 * np.clip(edge_d / 110.0, 0.0, 1.0)
+    # Subtle vintage officer map-case fold lines at mid-X and mid-Y
+    fold_x = np.exp(-((xx - 512.0) / 5.5) ** 2) * 0.045
+    fold_y = np.exp(-((yy - 524.0) / 5.5) ** 2) * 0.045
+    fold_sh = 1.0 - fold_x - fold_y
+
+    parch = np.zeros((H, W, 3), dtype=np.float32)
+    parch[:, :, 0] = (232.0 + 16.0 * (n_macro - 0.5) + 10.0 * (n_fiber - 0.5)) * vig * fold_sh
+    parch[:, :, 1] = (216.0 + 16.0 * (n_macro - 0.5) +  9.0 * (n_fiber - 0.5)) * vig * fold_sh
+    parch[:, :, 2] = (180.0 + 15.0 * (n_macro - 0.5) +  8.0 * (n_fiber - 0.5)) * vig * fold_sh
+
+    # Subtle watercolor Danube river strip on East (X > 960 -> px > 756, gentle natural curve!)
+    quay_x = 768.0 + 14.0 * np.sin((yy - 140.0) / 260.0) + 5.0 * (n_macro - 0.5)
+    in_water = np.clip((xx - quay_x) / 6.0, 0.0, 1.0) * (xx <= 990.0) * (yy >= 34.0) * (yy <= 990.0)
+    depth_w = np.clip((xx - quay_x) / 180.0, 0.0, 1.0)
+    river_rgb = np.zeros((H, W, 3), dtype=np.float32)
+    river_rgb[:, :, 0] = (152.0 - 20.0 * depth_w + 8.0 * (n_fiber - 0.5)) * vig
+    river_rgb[:, :, 1] = (184.0 - 16.0 * depth_w + 8.0 * (n_fiber - 0.5)) * vig
+    river_rgb[:, :, 2] = (204.0 -  8.0 * depth_w + 8.0 * (n_fiber - 0.5)) * vig
+    parch = parch * (1.0 - in_water[:, :, None]) + river_rgb * in_water[:, :, None]
+
+    # Subtle sage-olive Castle Hill wooded escarpment wash between East Rampart (px~689) and Quay (px~768)
+    escarp_w = np.clip((xx - 688.0) / 10.0, 0.0, 1.0) * np.clip((quay_x - xx) / 8.0, 0.0, 1.0) * (yy >= 120.0) * (yy <= 956.0)
+    slope_rgb = np.array([196.0, 198.0, 162.0], dtype=np.float32)[None, None, :] * vig[:, :, None]
+    parch = parch * (1.0 - 0.55 * escarp_w[:, :, None]) + slope_rgb * (0.55 * escarp_w[:, :, None])
+
+    img = Image.fromarray(np.clip(parch, 0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(img)
+
+    # Palette (authentic 1943 Hungarian military engraving inks & watercolor tints)
+    INK_DARK   = (42, 30, 20)
+    INK_MED    = (78, 58, 38)
+    INK_SOFT   = (126, 102, 74)
+    INK_GRID   = (176, 156, 124)
+    INK_WATER  = (46, 86, 118)
+    INK_WAVE   = (92, 134, 164)
+    KAZ_BROWN  = (114, 58, 24)
+    KAZ_FILL   = (194, 164, 124)
+    STONE_FILL = (218, 204, 174)
+    PLAZA_FILL = (236, 224, 194)
+    ROOF_TERRA = (176, 104, 72)
+    ROOF_CHUR  = (166, 94, 62)
+    ROOF_SLATE = (116, 134, 130)
+    ROOF_PAL   = (124, 138, 126)
+    BOMB_RED   = (186, 32, 26)
+    GOLD_STAR  = (232, 180, 44)
+    GOLD_HI    = (255, 228, 128)
+    CREAM_HALO = (234, 220, 188)
+
+    # -------------------------------------------------------------------------
+    # 2. TACTICAL GRID, ESCARPMENT HACHURES & DANUBE SHORELINE RIPPLES
+    # -------------------------------------------------------------------------
+    # Subtle 512u tactical coordinate grid inside playable map
+    for gx in (-1024, -512, 0, 512, 960):
+        px_g, _ = w2p(gx, 0)
+        d.line([(px_g, 118), (px_g, 968)], fill=INK_GRID, width=1)
+    for gy in (-1344, -1024, -512, 0, 512, 1024, 1344):
+        _, py_g = w2p(0, gy)
+        d.line([(46, py_g), (758, py_g)], fill=INK_GRID, width=1)
+
+    # Danube shoreline ink embankment & concentric vintage blue water ripple lines
+    shore_pts = [(float(768.0 + 14.0 * np.sin((py_s - 140.0) / 260.0)), float(py_s)) for py_s in range(114, 976, 10)]
+    d.line(shore_pts, fill=INK_WATER, width=4)
+    for offset_px, col_w in ((11, INK_WAVE), (22, (112, 152, 178)), (35, (124, 162, 186))):
+        rip_pts = [(x_s + offset_px, y_s) for (x_s, y_s) in shore_pts]
+        d.line(rip_pts, fill=col_w, width=2)
+
+    # Classic military cartographic slope hachures along East Várhegy cliff & West Castle Hill rim
+    for py_h in range(140, 948, 14):
+        qx_h = 766.0 + 14.0 * np.sin((py_h - 140.0) / 260.0)
+        d.line([(692, py_h), (qx_h - 12, py_h + 4)], fill=(138, 122, 92), width=2)
+        if py_h % 28 == 0:
+            d.line([(708, py_h + 7), (qx_h - 24, py_h + 9)], fill=(152, 136, 106), width=1)
+    # West rim contour hachures (outside X=-1024)
+    for py_h in range(148, 944, 18):
+        d.line([(54, py_h + 3), (84, py_h)], fill=(154, 136, 104), width=2)
+
+    # -------------------------------------------------------------------------
+    # 3. PLAYABLE CASTLE HILL TERRACES, STREETS & COURTYARDS
+    # -------------------------------------------------------------------------
+    # Playable plateau perimeter subtle stone outline (X[-1024..+960], Y[-1344..+1344])
+    d.rectangle(wbox(-1024, -1344, 960, 1344), fill=PLAZA_FILL, outline=INK_SOFT, width=2)
+
+    # Halászbástya raised limestone terrace deck (X[-256..+960], Y[544..1344])
+    d.rectangle(wbox(-256, 544, 960, 1344), fill=(228, 214, 182), outline=INK_MED, width=3)
+    # Ceremonial Schulek Staircase (X[256..576], Y[384..544]) — horizontal step lines
+    sc_box = wbox(256, 384, 576, 544)
+    d.rectangle(sc_box, fill=STONE_FILL, outline=INK_MED, width=2)
+    for st_i in range(1, 7):
+        sy = sc_box[1] + st_i * (sc_box[3] - sc_box[1]) / 7.0
+        d.line([(sc_box[0], sy), (sc_box[2], sy)], fill=INK_SOFT, width=2)
+    # Western terrace steps connecting Tárnok to Szentháromság tér
+    ws_box = wbox(-256, 460, -80, 544)
+    d.rectangle(ws_box, fill=STONE_FILL, outline=INK_MED, width=2)
+    for st_i in range(1, 5):
+        sy = ws_box[1] + st_i * (ws_box[3] - ws_box[1]) / 5.0
+        d.line([(ws_box[0], sy), (ws_box[2], sy)], fill=INK_SOFT, width=1)
+
+    # Dunai Bástyasétány raised promenade (X[672..928], Y[-448..+256])
+    d.rectangle(wbox(672, -448, 928, 256), fill=(224, 210, 178), outline=INK_MED, width=2)
+    # Crenellated East Danube Rampart Wall (X[928..960], Y[-448..+544])
+    ramp_b = wbox(928, -448, 960, 544)
+    d.rectangle(ramp_b, fill=(170, 152, 122), outline=INK_DARK, width=3)
+    for cy_c in range(int(ramp_b[1]) + 6, int(ramp_b[3]) - 4, 18):
+        d.rectangle([ramp_b[0] + 2, cy_c, ramp_b[2] - 2, cy_c + 8], fill=INK_MED)
+
+    # Hunyadi-udvar Grand Royal Courtyard (X[-260..+640], Y[-1264..-640])
+    hy_box = wbox(-260, -1264, 640, -640)
+    d.rectangle(hy_box, fill=(232, 218, 188), outline=INK_SOFT, width=2)
+    # Subtle royal courtyard cobblestone cross paving guide
+    hcx, hcy = (hy_box[0] + hy_box[2]) * 0.5, (hy_box[1] + hy_box[3]) * 0.5
+    d.line([(hy_box[0] + 18, hcy), (hy_box[2] - 18, hcy)], fill=(208, 190, 158), width=2)
+    d.line([(hcx, hy_box[1] + 18), (hcx, hy_box[3] - 18)], fill=(208, 190, 158), width=2)
+
+    # -------------------------------------------------------------------------
+    # 4. UNDERGROUND BUDAVÁRI KAZAMATA (DASHED BROWN TUNNEL + 3 STAIR ICONS)
+    # -------------------------------------------------------------------------
+    def draw_dashed_line(p0: tuple[float, float], p1: tuple[float, float], color, width: int = 4, dash: float = 14.0, gap: float = 9.0):
+        dx_l = p1[0] - p0[0]
+        dy_l = p1[1] - p0[1]
+        dist = float(np.hypot(dx_l, dy_l))
+        if dist < 1e-3:
+            return
+        ux, uy = dx_l / dist, dy_l / dist
+        pos = 0.0
+        while pos < dist:
+            seg = min(dash, dist - pos)
+            a = (p0[0] + ux * pos, p0[1] + uy * pos)
+            b = (p0[0] + ux * (pos + seg), p0[1] + uy * (pos + seg))
+            d.line([a, b], fill=color, width=width)
+            pos += dash + gap
+
+    def draw_dashed_rect(box: list[float], color, width: int = 4, dash: float = 14.0, gap: float = 9.0):
+        x0, y0, x1, y1 = box
+        draw_dashed_line((x0, y0), (x1, y0), color, width, dash, gap)
+        draw_dashed_line((x1, y0), (x1, y1), color, width, dash, gap)
+        draw_dashed_line((x1, y1), (x0, y1), color, width, dash, gap)
+        draw_dashed_line((x0, y1), (x0, y0), color, width, dash, gap)
+
+    # Main underground Kazamata tunnel: X[-780..-468], Y[-512..+496]
+    kaz_b = wbox(-780, -512, -468, 496)
+    d.rectangle(kaz_b, fill=KAZ_FILL)
+    # Subtle diagonal subterranean hatching inside tunnel
+    kx0, ky0, kx1, ky1 = kaz_b
+    for hy_i in range(int(ky0) - 80, int(ky1) + 80, 18):
+        p_a = (kx0, max(ky0, min(ky1, float(hy_i))))
+        p_b = (kx1, max(ky0, min(ky1, float(hy_i + (kx1 - kx0) * 0.6))))
+        if hy_i >= ky0 - 60 and hy_i <= ky1:
+            sx_a = kx0 if hy_i >= ky0 else kx0 + (ky0 - hy_i) / 0.6
+            sy_a = max(ky0, float(hy_i))
+            ex_b = kx1 if (hy_i + (kx1 - kx0) * 0.6) <= ky1 else kx0 + (ky1 - hy_i) / 0.6
+            ey_b = min(ky1, float(hy_i + (kx1 - kx0) * 0.6))
+            if ex_b > sx_a + 2:
+                d.line([(sx_a, sy_a), (ex_b, ey_b)], fill=(168, 132, 92), width=2)
+    draw_dashed_rect(kaz_b, KAZ_BROWN, width=4, dash=14.0, gap=8.0)
+
+    # Mid Kazamata branch passage connecting X=-468 -> X=-280 at Y[-120..-8]
+    mid_br = wbox(-468, -120, -280, -8)
+    d.rectangle(mid_br, fill=KAZ_FILL)
+    draw_dashed_line((mid_br[0], mid_br[1]), (mid_br[2], mid_br[1]), KAZ_BROWN, width=4, dash=10.0, gap=6.0)
+    draw_dashed_line((mid_br[0], mid_br[3]), (mid_br[2], mid_br[3]), KAZ_BROWN, width=4, dash=10.0, gap=6.0)
+    draw_dashed_line((mid_br[2], mid_br[1]), (mid_br[2], mid_br[3]), KAZ_BROWN, width=4, dash=10.0, gap=6.0)
+
+    # 3 Crisp Stairwell Icons (North Matthias steps, Mid Burgher Cellar, South Hunyadi Vízhordó)
+    def draw_stair_icon(x0: float, y0: float, x1: float, y1: float, horiz: bool = False):
+        sb = wbox(x0, y0, x1, y1)
+        d.rectangle(sb, fill=(238, 224, 192), outline=KAZ_BROWN, width=3)
+        if not horiz:
+            for k in range(1, 5):
+                sy = sb[1] + k * (sb[3] - sb[1]) / 5.0
+                d.line([(sb[0] + 3, sy), (sb[2] - 3, sy)], fill=KAZ_BROWN, width=2)
+        else:
+            for k in range(1, 5):
+                sx = sb[0] + k * (sb[2] - sb[0]) / 5.0
+                d.line([(sx, sb[1] + 3), (sx, sb[3] - 3)], fill=KAZ_BROWN, width=2)
+
+    draw_stair_icon(-704,  352, -544,  496, horiz=False)  # Stair 1: North (Matthias Church plaza)
+    draw_stair_icon(-420, -120, -280,   -8, horiz=True)   # Stair 2: Mid (Burgher House cellar)
+    draw_stair_icon(-704, -560, -544, -416, horiz=False)  # Stair 3: South (Hunyadi Vízhordó)
+
+    # -------------------------------------------------------------------------
+    # 5. AUTHENTIC 1943 ARCHITECTURAL BUILDING FOOTPRINTS
+    # -------------------------------------------------------------------------
+    def draw_building(box: list[float], fill_col, ridge_dir: str = "v", shadow_px: int = 5):
+        x0, y0, x1, y1 = box
+        # Soft sepia drop shadow toward SE
+        d.rectangle([x0 + shadow_px, y0 + shadow_px, x1 + shadow_px, y1 + shadow_px], fill=(162, 146, 118))
+        d.rectangle(box, fill=fill_col, outline=INK_DARK, width=4)
+        # Architectural hipped-roof ridge lines (classic 1943 European cadastral map style!)
+        cx_b, cy_b = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        if ridge_dir == "v":
+            ins = min((x1 - x0) * 0.35, (y1 - y0) * 0.22)
+            d.line([(cx_b, y0 + ins), (cx_b, y1 - ins)], fill=INK_DARK, width=2)
+            d.line([(x0, y0), (cx_b, y0 + ins)], fill=INK_MED, width=2)
+            d.line([(x1, y0), (cx_b, y0 + ins)], fill=INK_MED, width=2)
+            d.line([(x0, y1), (cx_b, y1 - ins)], fill=INK_MED, width=2)
+            d.line([(x1, y1), (cx_b, y1 - ins)], fill=INK_MED, width=2)
+        elif ridge_dir == "h":
+            ins = min((y1 - y0) * 0.35, (x1 - x0) * 0.22)
+            d.line([(x0 + ins, cy_b), (x1 - ins, cy_b)], fill=INK_DARK, width=2)
+            d.line([(x0, y0), (x0 + ins, cy_b)], fill=INK_MED, width=2)
+            d.line([(x0, y1), (x0 + ins, cy_b)], fill=INK_MED, width=2)
+            d.line([(x1, y0), (x1 - ins, cy_b)], fill=INK_MED, width=2)
+            d.line([(x1, y1), (x1 - ins, cy_b)], fill=INK_MED, width=2)
+
+    # A) MÁTYÁS-TEMPLOM (NW: Podium X[-992..-320], Y[560..1312], Core Nave X[-840..-440], Y[600..1260])
+    d.rectangle(wbox(-980, 560, -320, 1312), fill=(214, 198, 166), outline=INK_MED, width=3)
+    draw_building(wbox(-860, 600, -440, 1260), ROOF_CHUR, ridge_dir="v", shadow_px=6)
+    # Transept & Gothic East Mária-kapu projection
+    draw_building(wbox(-440, 810, -330, 1050), ROOF_CHUR, ridge_dir="h", shadow_px=4)
+    # Stepped Gothic exterior buttresses along East & West church walls
+    for by_w in (660, 800, 960, 1100, 1220):
+        px_e, py_e = w2p(-440, by_w)
+        d.rectangle([px_e, py_e - 4, px_e + 9, py_e + 4], fill=INK_MED)
+        px_w, _ = w2p(-860, by_w)
+        d.rectangle([px_w - 9, py_e - 4, px_w, py_e + 4], fill=INK_MED)
+    # Mátyás Bell Tower (SW corner spire at (-456, 664))
+    bt_x, bt_y = w2p(-456, 664)
+    d.rectangle([bt_x - 16, bt_y - 16, bt_x + 16, bt_y + 16], fill=(198, 178, 138), outline=INK_DARK, width=4)
+    d.line([(bt_x - 14, bt_y - 14), (bt_x + 14, bt_y + 14)], fill=INK_DARK, width=2)
+    d.line([(bt_x + 14, bt_y - 14), (bt_x - 14, bt_y + 14)], fill=INK_DARK, width=2)
+    d.ellipse([bt_x - 5, bt_y - 5, bt_x + 5, bt_y + 5], fill=INK_DARK)
+
+    # B) HALÁSZBÁSTYA (NE): Cloister Arcade, Északi Főtorony (Main Chieftain Tower), Curtain Wall & West Turret
+    cl_box = wbox(792, 544, 960, 1056)
+    draw_building(cl_box, (206, 192, 160), ridge_dir="v", shadow_px=5)
+    # Arched cloister bay rhythm
+    for ay in range(590, 1040, 64):
+        _, py_a = w2p(880, ay)
+        d.line([(cl_box[0] + 3, py_a), (cl_box[2] - 3, py_a)], fill=INK_SOFT, width=2)
+    # Northern Bastion Curtain Wall
+    d.rectangle(wbox(80, 1290, 860, 1344), fill=(192, 178, 146), outline=INK_DARK, width=3)
+    # Main Chieftain Tower (Északi Hétvezér-Főtorony) around (740, 1168)
+    ft_x, ft_y = w2p(740, 1168)
+    d.ellipse([ft_x - 36 + 5, ft_y - 36 + 5, ft_x + 36 + 5, ft_y + 36 + 5], fill=(154, 138, 110))
+    d.ellipse([ft_x - 36, ft_y - 36, ft_x + 36, ft_y + 36], fill=ROOF_SLATE, outline=INK_DARK, width=4)
+    d.ellipse([ft_x - 20, ft_y - 20, ft_x + 20, ft_y + 20], outline=(218, 208, 184), width=2)
+    d.ellipse([ft_x - 5, ft_y - 5, ft_x + 5, ft_y + 5], fill=INK_DARK)
+    # Western Conical Watch-Turret at (132, 1306)
+    wt_x, wt_y = w2p(132, 1306)
+    d.ellipse([wt_x - 18, wt_y - 18, wt_x + 18, wt_y + 18], fill=ROOF_SLATE, outline=INK_DARK, width=3)
+    d.ellipse([wt_x - 4, wt_y - 4, wt_x + 4, wt_y + 4], fill=INK_DARK)
+
+    # C) WESTERN BAROQUE TOWNHOUSE ROW (W1, W2, W3: X[-1024..-768], Y[-416..+352])
+    draw_building(wbox(-1024, -416, -768, -160), ROOF_TERRA, ridge_dir="v", shadow_px=4)
+    draw_building(wbox(-1024, -160, -768,   96), (188, 132, 86), ridge_dir="v", shadow_px=4)
+    draw_building(wbox(-1024,   96, -768,  352), (178, 114, 82), ridge_dir="v", shadow_px=4)
+
+    # D) CENTRAL ENTERABLE 2-STORY BAROQUE HOUSE ("RUSZWURM / BAROKK POLGÁRHÁZ": X[-200..+288], Y[-256..+192])
+    # Sidewalk apron
+    d.rectangle(wbox(-244, -304, 328, 240), fill=(224, 212, 182), outline=INK_SOFT, width=2)
+    draw_building(wbox(-200, -256, 288, 192), ROOF_TERRA, ridge_dir="h", shadow_px=6)
+
+    # E) HABSBURG-KAPU & NEO-BAROQUE WROUGHT-IRON FENCE LINE (X[-220..+640], Y~-620)
+    hx0, hy_f = w2p(-220, -620)
+    hx1, _    = w2p( 640, -620)
+    d.line([(hx0, hy_f), (hx1, hy_f)], fill=INK_DARK, width=5)
+    # Central archway gap + 4 heavy Neo-Baroque stone piers
+    for gpx in (-220, -72, 72, 640):
+        px_p, py_p = w2p(gpx, -620)
+        d.rectangle([px_p - 8, py_p - 9, px_p + 8, py_p + 9], fill=(182, 162, 128), outline=INK_DARK, width=3)
+    # Archway highlight between (-72..+72)
+    g0, gy0 = w2p(-64, -620)
+    g1, _   = w2p( 64, -620)
+    d.line([(g0, gy0), (g1, gy0)], fill=PLAZA_FILL, width=7)
+
+    # F) EAST PALACE PAVILION & MÁTYÁS KÚTJA (X[544..640], Y[-1004..-756], Fountain at (560, -880))
+    draw_building(wbox(560, -1004, 668, -756), ROOF_PAL, ridge_dir="v", shadow_px=5)
+    # Semicircular blue water basin of Matthias Fountain facing West into Hunyadi Courtyard
+    fx_m, fy_m = w2p(548, -880)
+    d.ellipse([fx_m - 16, fy_m - 22, fx_m + 14, fy_m + 22], fill=(122, 168, 196), outline=INK_WATER, width=3)
+
+    # G) OROSZLÁNOS-KAPU (SOUTH LION GATE: X[-256..+640], Y[-1344..-1264], Center (192, -1228))
+    draw_building(wbox(-256, -1344, 112, -1264), (186, 168, 134), ridge_dir="h", shadow_px=4)
+    draw_building(wbox( 272, -1344, 640, -1264), (186, 168, 134), ridge_dir="h", shadow_px=4)
+    # Archway lintel bridging the Lion Gate portal at X[112..272]
+    d.rectangle(wbox(112, -1338, 272, -1270), fill=(214, 198, 162), outline=INK_DARK, width=3)
+
+    # H) SZENT ISTVÁN-TEREM / ROYAL PALACE WING (SW: X[-966..-297], Y[-1295..-705])
+    draw_building(wbox(-966, -1295, -360, -705), ROOF_PAL, ridge_dir="v", shadow_px=6)
+    # East Corinthian Colonnade Loggia (X[-360..-297])
+    log_b = wbox(-360, -1295, -297, -705)
+    d.rectangle(log_b, fill=(212, 196, 164), outline=INK_DARK, width=3)
+    for cy_col in range(-1240, -720, 88):
+        px_c, py_c = w2p(-316, cy_col)
+        d.ellipse([px_c - 4, py_c - 4, px_c + 4, py_c + 4], fill=INK_DARK)
+
+    # -------------------------------------------------------------------------
+    # 6. MONUMENTS, 1943 TELEFONFÜLKE, BOMBZONES A & B, AND 7 GOLDEN STARS
+    # -------------------------------------------------------------------------
+    # Szentháromság-oszlop (-80, 880) — hexagonal monument base
+    tx_o, ty_o = w2p(-80, 880)
+    hex_pts = [(tx_o + 14 * np.cos(k * np.pi / 3.0), ty_o + 14 * np.sin(k * np.pi / 3.0)) for k in range(6)]
+    d.polygon(hex_pts, fill=(208, 190, 150), outline=INK_DARK, width=3)
+
+    # Szent István equestrian pedestal (220, 888)
+    sx_i, sy_i = w2p(220, 888)
+    d.rectangle([sx_i - 12, sy_i - 15, sx_i + 12, sy_i + 15], fill=(196, 178, 142), outline=INK_DARK, width=3)
+
+    # 1943 Telefonfülke at (-340, -340) — miniature Budapest phone booth icon
+    px_t, py_t = w2p(-340, -340)
+    d.rounded_rectangle([px_t - 11, py_t - 11, px_t + 11, py_t + 11], radius=3, fill=(38, 92, 68), outline=INK_DARK, width=2)
+    f_tiny = ImageFont.truetype(FONT_SANS_B, 14)
+    d.text((px_t, py_t + 1), "T", font=f_tiny, fill=(248, 224, 134), anchor="mm")
+
+    # Turul monument plinth at (886, -398)
+    tx_u, ty_u = w2p(886, -398)
+    d.rectangle([tx_u - 13, ty_u - 13, tx_u + 13, ty_u + 13], fill=(176, 154, 118), outline=INK_DARK, width=3)
+
+    # Helper: 5-pointed subtle gilded gold star for the 7 Budavár Explorer landmarks
+    def draw_gold_star(wx: float, wy: float, r_out: float = 13.5, r_in: float = 5.6):
+        cx_s, cy_s = w2p(wx, wy)
+        pts = []
+        for k in range(10):
+            ang = -np.pi * 0.5 + k * (np.pi / 5.0)
+            rr = r_out if (k % 2 == 0) else r_in
+            pts.append((cx_s + rr * np.cos(ang), cy_s + rr * np.sin(ang)))
+        # Soft dark drop halo + crisp gold star + warm highlight core
+        sh_pts = [(x + 2, y + 2) for x, y in pts]
+        d.polygon(sh_pts, fill=(76, 52, 24))
+        d.polygon(pts, fill=GOLD_STAR, outline=(72, 46, 16), width=2)
+        d.ellipse([cx_s - 3, cy_s - 3, cx_s + 3, cy_s + 3], fill=GOLD_HI)
+
+    # 7 Golden Stars marking the 7 Budavár Explorer Landmarks (zero overlap with Bomb A/B!)
+    explorer_stars = [
+        ( 186,  948),  # 1. Halászbástya & Szent István-szobor
+        (-650, 1080),  # 2. Mátyás-templom
+        ( -80,  880),  # 3. Szentháromság-oszlop
+        (  44,  -32),  # 4. Ruszwurm / Tárnok utca Barokk Polgárház
+        ( 868, -398),  # 5. Dunai Bástyasétány & Turul-szobor
+        ( 588, -880),  # 6. Mátyás kútja / Hunyadi-udvar
+        (-655, -1060), # 7. Szent István-terem (Királyi Palota)
+    ]
+    for sx_e, sy_e in explorer_stars:
+        draw_gold_star(sx_e, sy_e)
+
+    # Red Tactical Objective Circles: Bombzone A (344, 888) and Bombzone B (392, -888)
+    f_bomb = ImageFont.truetype(FONT_SANS_B, 30)
+    def draw_bomb_circle(wx: float, wy: float, letter: str):
+        bx, by = w2p(wx, wy)
+        # Outer tactical dashed target ring
+        d.ellipse([bx - 30, by - 30, bx + 30, by + 30], outline=BOMB_RED, width=2)
+        d.ellipse([bx - 24, by - 24, bx + 24, by + 24], fill=CREAM_HALO, outline=BOMB_RED, width=4)
+        d.ellipse([bx - 19, by - 19, bx + 19, by + 19], fill=BOMB_RED)
+        d.text((bx, by + 1), letter, font=f_bomb, fill=(255, 248, 232), anchor="mm")
+
+    draw_bomb_circle(344,  888, "A")
+    draw_bomb_circle(392, -888, "B")
+
+    # -------------------------------------------------------------------------
+    # 7. CRISP VINTAGE CARTOGRAPHIC LABELS (WITH SUBTLE PARCHMENT HALO)
+    # -------------------------------------------------------------------------
+    f_sec = ImageFont.truetype(FONT_SERIF_B, 20)
+    f_sub = ImageFont.truetype(FONT_SANS_B, 17)
+    f_sm  = ImageFont.truetype(FONT_SANS_B, 15)
+    f_duna = ImageFont.truetype(FONT_SERIF_B, 28)
+
+    def draw_label(px: float, py: float, text: str, font, fill=INK_DARK, halo=CREAM_HALO, halo_r: int = 2):
+        for ox in range(-halo_r, halo_r + 1):
+            for oy in range(-halo_r, halo_r + 1):
+                if ox == 0 and oy == 0:
+                    continue
+                d.text((px + ox, py + oy), text, font=font, fill=halo, anchor="mm")
+        d.text((px, py), text, font=font, fill=fill, anchor="mm")
+
+    def wlabel(wx: float, wy: float, text: str, font, fill=INK_DARK, halo=CREAM_HALO):
+        px_l, py_l = w2p(wx, wy)
+        draw_label(px_l, py_l, text, font, fill=fill, halo=halo)
+
+    # North Sector Labels
+    wlabel(-650,  890, "MÁTYÁS-", f_sec, fill=INK_DARK)
+    wlabel(-650,  816, "TEMPLOM", f_sec, fill=INK_DARK)
+    wlabel( 272, 1196, "HALÁSZBÁSTYA", f_sec, fill=INK_DARK)
+    wlabel( 676, 1004, "Főtorony", f_sm, fill=INK_MED)
+    wlabel( 212, 1060, "Szent István", f_sm, fill=INK_DARK)
+    wlabel(  -8,  706, "SZENTHÁROMSÁG", f_sm, fill=INK_DARK)
+    wlabel(  -8,  642, "TÉR", f_sm, fill=INK_DARK)
+
+    # Central Sector Labels
+    wlabel( 380,  274, "TÁRNOK UTCA", f_sec, fill=INK_DARK)
+    wlabel(  44, -148, "Ruszwurm", f_sub, fill=INK_DARK)
+    wlabel(  44, -220, "Barokk ház", f_sm, fill=INK_MED)
+    # 1943 Telefonfülke label neatly just below/right of (-340, -340)
+    wlabel(-230, -425, "Telefonfülke", f_sm, fill=(28, 72, 52))
+    # Underground Kazamata label
+    wlabel(-624,  156, "KAZAMATA", f_sub, fill=KAZ_BROWN, halo=(226, 206, 174))
+    wlabel(-624,   90, "(alagút)", f_sm, fill=KAZ_BROWN, halo=(226, 206, 174))
+
+    # East Rampart & Turul Labels
+    wlabel( 692,  -16, "DUNAI", f_sm, fill=INK_DARK)
+    wlabel( 692,  -80, "BÁSTYASÉTÁNY", f_sm, fill=INK_DARK)
+    wlabel( 754, -482, "Turul", f_sub, fill=INK_DARK)
+
+    # South Palace & Courtyard Labels
+    wlabel( 210, -545, "HABSBURG-KAPU", f_sub, fill=INK_DARK)
+    wlabel( 150, -760, "HUNYADI-UDVAR", f_sec, fill=INK_DARK)
+    wlabel( 620, -1085, "Mátyás kútja", f_sm, fill=INK_WATER)
+    wlabel( 192, -1186, "OROSZLÁNOS-KAPU", f_sub, fill=INK_DARK)
+    wlabel(-655, -830, "SZENT ISTVÁN-", f_sub, fill=INK_DARK)
+    wlabel(-655, -902, "TEREM", f_sub, fill=INK_DARK)
+
+    # Danube vertical spaced blue serif lettering ('D U N A') along mid-river channel
+    for idx_ch, ch in enumerate("DUNA"):
+        draw_label(892, 444 + idx_ch * 60, ch, f_duna, fill=INK_WATER, halo=(168, 198, 214), halo_r=2)
+
+    # -------------------------------------------------------------------------
+    # 8. VINTAGE COMPASS ROSE (E / K / D / NY) & TACTICAL LEGEND + SCALE BAR
+    # -------------------------------------------------------------------------
+    cx_r, cy_r = 894.0, 250.0
+    # Outer compass dial circles
+    d.ellipse([cx_r - 64, cy_r - 64, cx_r + 64, cy_r + 64], fill=(224, 212, 184), outline=INK_DARK, width=3)
+    d.ellipse([cx_r - 56, cy_r - 56, cx_r + 56, cy_r + 56], outline=INK_MED, width=2)
+    # Minor NE/SE/SW/NW rose points
+    for k in range(4):
+        ang = np.radians(45.0 + k * 90.0)
+        ca, sa = float(np.cos(ang)), float(np.sin(ang))
+        px_v, py_v = -sa, ca
+        tip = (cx_r + 38.0 * ca, cy_r + 38.0 * sa)
+        l_pt = (cx_r + 8.5 * px_v, cy_r + 8.5 * py_v)
+        r_pt = (cx_r - 8.5 * px_v, cy_r - 8.5 * py_v)
+        d.polygon([(cx_r, cy_r), l_pt, tip], fill=INK_MED, outline=INK_DARK)
+        d.polygon([(cx_r, cy_r), tip, r_pt], fill=(238, 226, 196), outline=INK_DARK)
+    # Major N/E/S/W rose points (North highlighted in crimson-sepia)
+    for k in range(4):
+        ang = np.radians(-90.0 + k * 90.0)
+        ca, sa = float(np.cos(ang)), float(np.sin(ang))
+        px_v, py_v = -sa, ca
+        tip = (cx_r + 53.0 * ca, cy_r + 53.0 * sa)
+        l_pt = (cx_r + 11.5 * px_v, cy_r + 11.5 * py_v)
+        r_pt = (cx_r - 11.5 * px_v, cy_r - 11.5 * py_v)
+        col_l = BOMB_RED if (k == 0) else INK_DARK
+        d.polygon([(cx_r, cy_r), l_pt, tip], fill=col_l, outline=INK_DARK)
+        d.polygon([(cx_r, cy_r), tip, r_pt], fill=(244, 234, 206), outline=INK_DARK)
+    d.ellipse([cx_r - 7, cy_r - 7, cx_r + 7, cy_r + 7], fill=GOLD_STAR, outline=INK_DARK, width=2)
+
+    f_comp = ImageFont.truetype(FONT_SERIF_B, 23)
+    draw_label(cx_r,      cy_r - 82, "E",  f_comp, fill=BOMB_RED, halo=(168, 198, 214), halo_r=2)
+    draw_label(cx_r + 80, cy_r,      "K",  f_comp, fill=INK_DARK, halo=(168, 198, 214), halo_r=2)
+    draw_label(cx_r,      cy_r + 82, "D",  f_comp, fill=INK_DARK, halo=(168, 198, 214), halo_r=2)
+    draw_label(cx_r - 84, cy_r,      "NY", f_comp, fill=INK_DARK, halo=(168, 198, 214), halo_r=2)
+
+    # Compact Vintage Legend Inset & Metric Scale Bar (Lower-Right over Danube margin)
+    lg_x0, lg_y0, lg_x1, lg_y1 = 768, 738, 976, 964
+    d.rectangle([lg_x0 + 4, lg_y0 + 4, lg_x1 + 4, lg_y1 + 4], fill=(108, 134, 152))
+    d.rectangle([lg_x0, lg_y0, lg_x1, lg_y1], fill=(234, 222, 190), outline=INK_DARK, width=3)
+    d.rectangle([lg_x0 + 6, lg_y0 + 6, lg_x1 - 6, lg_y1 - 6], outline=INK_SOFT, width=2)
+
+    f_leg_h = ImageFont.truetype(FONT_SERIF_B, 17)
+    f_leg   = ImageFont.truetype(FONT_SANS_B, 15)
+    d.text(((lg_x0 + lg_x1) * 0.5, lg_y0 + 24), "JELMAGYARÁZAT", font=f_leg_h, fill=INK_DARK, anchor="mm")
+    d.line([(lg_x0 + 18, lg_y0 + 38), (lg_x1 - 18, lg_y0 + 38)], fill=INK_MED, width=2)
+
+    # Legend item 1: Bomb A / B
+    d.ellipse([lg_x0 + 20, lg_y0 + 52, lg_x0 + 42, lg_y0 + 74], fill=BOMB_RED, outline=INK_DARK, width=2)
+    d.text((lg_x0 + 31, lg_y0 + 63), "A", font=f_tiny, fill=(255, 248, 232), anchor="mm")
+    d.text((lg_x0 + 54, lg_y0 + 63), "Bomba A / B", font=f_leg, fill=INK_DARK, anchor="lm")
+
+    # Legend item 2: Kazamata dashed tunnel
+    draw_dashed_line((lg_x0 + 18, lg_y0 + 98), (lg_x0 + 46, lg_y0 + 98), KAZ_BROWN, width=4, dash=8.0, gap=5.0)
+    d.text((lg_x0 + 54, lg_y0 + 98), "Kazamata", font=f_leg, fill=KAZ_BROWN, anchor="lm")
+
+    # Legend item 3: 7 Golden Explorer Stars
+    cx_ls, cy_ls = lg_x0 + 31, lg_y0 + 132
+    s_pts = [
+        (cx_ls + (11.0 if k % 2 == 0 else 4.6) * np.cos(-np.pi * 0.5 + k * np.pi / 5.0),
+         cy_ls + (11.0 if k % 2 == 0 else 4.6) * np.sin(-np.pi * 0.5 + k * np.pi / 5.0))
+        for k in range(10)
+    ]
+    d.polygon(s_pts, fill=GOLD_STAR, outline=(72, 46, 16), width=2)
+    d.text((lg_x0 + 54, lg_y0 + 132), "7 Látnivaló", font=f_leg, fill=INK_DARK, anchor="lm")
+
+    # Legend item 4: Vintage alternating metric scale bar
+    sb_y = lg_y0 + 178
+    sb_x0, sb_w = lg_x0 + 24, 160
+    for seg_i in range(4):
+        sx0 = sb_x0 + seg_i * (sb_w // 4)
+        sx1 = sx0 + (sb_w // 4)
+        d.rectangle([sx0, sb_y, sx1, sb_y + 10], fill=INK_DARK if (seg_i % 2 == 0) else PLAZA_FILL, outline=INK_DARK, width=2)
+    d.text((sb_x0, sb_y - 12), "0", font=f_tiny, fill=INK_DARK, anchor="mm")
+    d.text((sb_x0 + sb_w // 2, sb_y - 12), "25m", font=f_tiny, fill=INK_DARK, anchor="mm")
+    d.text((sb_x0 + sb_w, sb_y - 12), "50m", font=f_tiny, fill=INK_DARK, anchor="mm")
+    d.text(((lg_x0 + lg_x1) * 0.5, sb_y + 26), "M = 1 : 2500", font=f_tiny, fill=INK_MED, anchor="mm")
+
+    # -------------------------------------------------------------------------
+    # 9. ORNATE 1943 DOUBLE INK BORDER & TOP CARTOUCHE BANNER
+    # -------------------------------------------------------------------------
+    # Outer sepia-aged margin trim + alternating cartographic degree-track border
+    d.rectangle([0, 0, W - 1, H - 1], outline=INK_DARK, width=6)
+    d.rectangle([16, 16, W - 17, H - 17], outline=INK_DARK, width=4)
+    d.rectangle([28, 28, W - 29, H - 29], outline=INK_DARK, width=3)
+    # Alternating black/parchment cartographic railroad ticks along all 4 border bars
+    tick = 48
+    for pos in range(28, W - 28, tick):
+        if ((pos - 28) // tick) % 2 == 0:
+            x_e = min(pos + tick, W - 28)
+            d.rectangle([pos, 18, x_e, 26], fill=INK_DARK)
+            d.rectangle([pos, H - 27, x_e, H - 19], fill=INK_DARK)
+            d.rectangle([18, pos, 26, x_e], fill=INK_DARK)
+            d.rectangle([W - 27, pos, W - 19, x_e], fill=INK_DARK)
+    # Ornate corner medallions
+    for cx_c, cy_c in ((22, 22), (W - 23, 22), (22, H - 23), (W - 23, H - 23)):
+        d.rectangle([cx_c - 7, cy_c - 7, cx_c + 7, cy_c + 7], fill=GOLD_STAR, outline=INK_DARK, width=2)
+
+    # Top Vintage Military Cartouche: "BUDAVAR 1943 - TAKTIKAI TERKEP"
+    c_x0, c_y0, c_x1, c_y1 = 112, 36, 912, 108
+    d.rectangle([c_x0 + 4, c_y0 + 4, c_x1 + 4, c_y1 + 4], fill=(158, 140, 112))
+    d.rectangle([c_x0, c_y0, c_x1, c_y1], fill=(238, 224, 190), outline=INK_DARK, width=4)
+    d.rectangle([c_x0 + 7, c_y0 + 7, c_x1 - 7, c_y1 - 7], outline=(168, 128, 52), width=2)
+    # Small corner rivets on title cartouche
+    for rx_c, ry_c in ((c_x0 + 18, c_y0 + 18), (c_x1 - 18, c_y0 + 18), (c_x0 + 18, c_y1 - 18), (c_x1 - 18, c_y1 - 18)):
+        d.ellipse([rx_c - 4, ry_c - 4, rx_c + 4, ry_c + 4], fill=(182, 138, 52), outline=INK_DARK, width=1)
+    f_title = ImageFont.truetype(FONT_SERIF_B, 34)
+    d.text((512, 72), "BUDAVAR 1943 - TAKTIKAI TERKEP", font=f_title, fill=INK_DARK, anchor="mm")
+
+    # Subtle final archival paper grain & gentle ink patina (keeps text & markers razor-sharp!)
+    arr = np.asarray(img, dtype=np.float32)
+    arr += 5.5 * (n_fiber[:, :, None] - 0.5)
+    # Soft warm edge patina
+    arr *= (0.94 + 0.06 * np.clip(edge_d / 64.0, 0.0, 1.0))[:, :, None]
+    final_rgb = Image.fromarray(np.clip(np.round(arr), 0, 255).astype(np.uint8), "RGB")
+    final_512 = final_rgb.resize((512, 512), Image.Resampling.LANCZOS)
+    return final_512.convert("RGBA")
+
+
 def main():
     img_out = os.path.join(BUILD_ROOT, "images")
     mat_out = os.path.join(BUILD_ROOT, "materials")
@@ -3816,8 +4515,8 @@ def main():
     manifest = []
     normal_manifest = []
 
-    def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale, cull_none=False, seam_blend=False, zero_alpha_rgb=HORIZON_MIST_RGB):
-        keep_alpha = (mat_kind == "world_blend")
+    def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale, cull_none=False, seam_blend=False, zero_alpha_rgb=HORIZON_MIST_RGB, preserve_alpha=False):
+        keep_alpha = (mat_kind == "world_blend") or preserve_alpha
         if keep_alpha:
             src_rgba = pil_img.convert("RGBA")
             resized = src_rgba if src_rgba.size == size else _resize_rgba_alpha_weighted(src_rgba, size, mist_rgb=zero_alpha_rgb)
@@ -3846,7 +4545,7 @@ def main():
         )
         web_size = (min(size[0], 512), min(size[1], 512))
         if keep_alpha:
-            # RGBA PNG for the WebGL preview (alpha-blended horizon or volumetric godray) + JPG fallback
+            # RGBA PNG for the WebGL/HUD preview (alpha-blended horizon, godray, or 2D HUD) + JPG catalog preview
             web_rgba = resized if resized.size == web_size else _resize_rgba_alpha_weighted(resized, web_size, mist_rgb=zero_alpha_rgb)
             web_rgba.save(os.path.join(WEB_TEX_DIR, f"{mat_name}.png"))
             if "vista" in mat_name:
@@ -3857,7 +4556,7 @@ def main():
                 # Composite non-vista translucent blend over warm dark backdrop for JPG catalog thumbnail
                 bg = Image.new("RGBA", web_rgba.size, (32, 28, 22, 255))
                 Image.alpha_composite(bg, web_rgba).convert("RGB").save(
-                    os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
+                    os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=90 if mat_kind == "2d" else 86
                 )
         else:
             resized.resize(web_size, Image.Resampling.LANCZOS).save(
@@ -3969,6 +4668,20 @@ def main():
     # 6. Custom Map Loading Screen (1024x1024, 2d material, clamped)
     load_src = Image.open(find_artifact_img("budavar_recon_loadscreen"))
     build_entry("loadscreen_mp_budavar",     load_src,                       (1024, 1024), False, True, "2d", SURF_DEFAULT, CONTENTS_SOLID, (1024, 1024))
+
+    # 7. v2.1 Custom CoD2 1.3 2D HUD Shaders (clamped, no_mips, DXT5 RGBA):
+    #    - budavar_use_hint (256x64): 1943 dark-mahogany & gilded-brass rounded HUD interaction prompt plaque
+    #    - budavar_tactical_map (512x512): 1943 vintage Hungarian military top-down tactical map of mp_budavar
+    build_entry(
+        "budavar_use_hint", tex_hud_use_hint(), (256, 64), False, True, "2d",
+        SURF_DEFAULT, CONTENTS_SOLID, (256, 64),
+        zero_alpha_rgb=(168.0, 128.0, 58.0), preserve_alpha=True,
+    )
+    build_entry(
+        "budavar_tactical_map", tex_tactical_map(), (512, 512), False, True, "2d",
+        SURF_DEFAULT, CONTENTS_SOLID, (512, 512),
+        zero_alpha_rgb=(218.0, 200.0, 162.0), preserve_alpha=True,
+    )
 
     print(f"\nSuccessfully compiled {len(manifest)} custom CoD2 1.3 IWi v5 + binary material assets (+ {len(normal_manifest)} DX9 DXT5 normal maps)!")
 

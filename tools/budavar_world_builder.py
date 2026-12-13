@@ -25,6 +25,11 @@ from danube_funicular_ships_v19 import build_danube_funicular_and_ships_v19
 from church_tower_godrays_v20 import build_church_tower_and_godrays_v20
 from budavar_historic_v20 import build_budavar_historic_v20
 from budapest_panorama_v20 import build_budapest_panorama_v20
+from budavar_easter_eggs_gsc import (
+    add_v21_easter_egg_triggers,
+    generate_budavar_easter_eggs_gsc,
+    audit_easter_eggs_gsc,
+)
 
 PROJECT_DIR = "/home/antigravity/cod2_budavar"
 STAGING_DIR = os.path.join(PROJECT_DIR, "iwd_staging")
@@ -184,6 +189,9 @@ def build_mp_budavar() -> CoD2MapBuilder:
         angles="0 90 0",
     )
 
+    # --- v2.1 Shootable Easter Egg trigger_damage submodels (Matthias Church belfry bells & Corvinus raven) ---
+    add_v21_easter_egg_triggers(m)
+
     # --- TDM & HQ Spawns (20 balanced spawns across North, Mid, Interiors & South) ---
     tdm_spawns = sd_attackers + sd_defenders
     for sx, sy, sz, yaw in tdm_spawns:
@@ -228,6 +236,7 @@ def write_cod2_scripts_and_pack_iwd(stats: dict):
 {
 \tmaps\\mp\\mp_budavar_fx::main();
 \tmaps\\mp\\_load::main();
+\tmaps\\mp\\mp_budavar_easter_eggs::main();
 
 \tgame["allies"] = "american";
 \tgame["axis"] = "german";
@@ -296,8 +305,19 @@ budavar_church_bell_loop()
 \t}
 }
 """
-    with open(os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar.gsc"), "w", encoding="utf-8") as f:
+    with open(os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar.gsc"), "w", encoding="ascii") as f:
         f.write(main_gsc)
+
+    # 1b. maps/mp/mp_budavar_easter_eggs.gsc (v2.1 Interactive [F] UX, 7/7 Explorer, Radio+Map HUD, Shootable Bells/Raven)
+    ee_gsc = generate_budavar_easter_eggs_gsc()
+    ee_audit = audit_easter_eggs_gsc(
+        ee_gsc,
+        soundalias_csv_path=os.path.join(STAGING_DIR, "soundaliases", "mp_budavar.csv"),
+        strict_csv=False,
+    )
+    assert ee_audit["ok"], f"mp_budavar_easter_eggs.gsc static audit failed: {ee_audit['errors']}"
+    with open(os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar_easter_eggs.gsc"), "w", encoding="ascii") as f:
+        f.write(ee_gsc)
 
     # 2. maps/mp/mp_budavar_fx.gsc (explicit 4th orientation point fxPos2 matches Infinity Ward mp_burgundy_fx.gsc!)
     fx_gsc = """main()

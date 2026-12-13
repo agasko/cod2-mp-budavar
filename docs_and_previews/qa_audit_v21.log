@@ -1,0 +1,34 @@
+==============================================================================
+  FULL-SPECTRUM CoD2 1.3 QA, TEXTURE, PLAYABILITY, RUNTIME & UX/UI AUDIT
+==============================================================================
+    [S2] St Stephen statue: 13188 verts, 26134 tris (SmoothMesh, bronze patina)
+
+[1] ALL-SECTOR LEGO MICRO-ARCHITECTURE DENSITY:
+    Sector 0: total= 100 (structural[0]= 26, detail[134217728]=  74) | z_fights=0
+    Sector 1: total=1669 (structural[0]=111, detail[134217728]=1558) | z_fights=0
+    Sector 2: total=1340 (structural[0]= 40, detail[134217728]=1300) | z_fights=0
+    Sector 3: total= 556 (structural[0]= 28, detail[134217728]= 528) | z_fights=0
+    Sector 4: total= 364 (structural[0]=  8, detail[134217728]= 356) | z_fights=0
+    Sector 5: total= 798 (structural[0]= 21, detail[134217728]= 777) | z_fights=0
+    Sector 6: total= 337 (structural[0]= 13, detail[134217728]= 324) | z_fights=0
+    -------------------------------------------------------------------------
+    TOTAL   : total=5164 (structural[0]=247, detail[134217728]=4917) | detail_ratio=95.2%
+
+[2] FULL-MAP ZERO Z-FIGHTING AUDIT: 0 overlaps
+
+[3] TEXTURE, BINARY MATERIAL & IWI v5 MIP-CHAIN AUDIT: 0 issues | {'used_materials': 66, 'custom_materials': 64, 'custom_iwis': 80, 'verified_vertices': 491140, 'degen_tris': 0, 'ccw_tris': 0, 'lightgrid_entries': 49989, 'lightgrid_colors': 174}
+
+[4] PLAYABILITY, 76 SPAWNS, 5 GAMETYPES, 14 STAIRCASES, 13 DOORWAYS & 29 JUMP LEDGES AUDIT: 0 issues
+    Spawns=76 {'mp_dm_spawn': 16, 'mp_tdm_spawn': 20, 'mp_sd_spawn_attacker': 10, 'mp_sd_spawn_defender': 10, 'mp_ctf_spawn_allied': 10, 'mp_ctf_spawn_axis': 10} | HQ Radios=5 | Doorways=13 | Stairs=14/14 | Jumps=29/29
+
+[5] CoD2 1.3 ENGINE RUNTIME-BLOCKER & UX/UI AUDIT: 0 issues
+    [ORACLE PASS] CoD2 1.3 CM_LoadMapFromBsp + R_LoadWorldInternal VALIDATED!
+      Materials=66, Planes=96, Brushes=1937 (Submodels=7), Leafs=26, LeafBrushNodes=1781
+      Surfaces=1078, Vertices=491140, Triangles=438852 (100% CW), Lightmap=20480 KB, LightGrid=49989 pts (174 colors), GfxNodes=19
+    Hard Limits: {'materials': '66/1024', 'lightmap_pages': '5/31', 'planes': '96/65536', 'brushes': '1937/16384', 'vertices': '491140/524288', 'triangles': 438852, 'static_models': '26/65535', 'server_gentities': '85/1024'}
+    .map: 47490 lines | struct_faces=1576 | detail_faces=29678 | caulk_faces=10878
+    WebGL 3D UX/UI: {'preview_kb': 7067, 'csp_clean': True, 'preset_cameras_clear': True}
+
+==============================================================================
+  [100% PASS — ZERO ERRORS, ZERO Z-FIGHTS, ALL 6 SECTORS CoD2 1.3 VERIFIED!]
+==============================================================================
