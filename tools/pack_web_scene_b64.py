@@ -37,7 +37,14 @@ def build_custom_tex_uris() -> dict[str, str]:
         elif mat_name == "budavar_danube_water":
             img = Image.open(p).convert("RGB")
             target_sz, q = (512, 512), 84
-        elif mat_name.startswith("budavar_church_"):
+        elif mat_name.startswith("budavar_church_") or mat_name in (
+            "budavar_zsolnay_eosin",
+            "budavar_foliage_ivy",
+            "budavar_geranium_box",
+            "budavar_shelter_sign",
+            "budavar_ruszwurm_sign",
+            "budavar_litfas_poster",
+        ):
             img = Image.open(p).convert("RGB")
             target_sz, q = (256, 256), 82
         elif "poster" in mat_name or "sign" in mat_name:

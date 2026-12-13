@@ -14,6 +14,14 @@ from sector3_matyas_detail import build_sector_3_matyas_church
 from sector4_rampart_habsburg_detail import build_sector_4_rampart_habsburg
 from sector5_palota_hunyadi_detail import build_sector_5_palota_hunyadi
 from sector6_kazamata_detail import build_sector_6_kazamata
+from interiors_v19_sculpted import (
+    build_szent_istvan_hall_v19,
+    build_tarnok_house_v19,
+    build_main_tower_v19,
+    build_kazamata_v19,
+)
+from exterior_1943_living_city import build_exterior_1943_living_city
+from danube_funicular_ships_v19 import build_danube_funicular_and_ships_v19
 
 PROJECT_DIR = "/home/antigravity/cod2_budavar"
 STAGING_DIR = os.path.join(PROJECT_DIR, "iwd_staging")
@@ -29,6 +37,7 @@ def build_mp_budavar() -> CoD2MapBuilder:
     # 0. SEALED SUNNY SKYBOX, 4-LAYER 3D BUDAPEST SURROUNDINGS & HORIZON RING
     # =========================================================================
     build_sector_0_budapest_surroundings(m)
+    build_danube_funicular_and_ships_v19(m)  # v1.9: Budavári Sikló, 3 Danube ships + wakes, 62 stone quay vaults
 
     # =========================================================================
     # 1. BASE CASTLE HILL PLATEAU & INVISIBLE SAFETY PLAYER CLIPS
@@ -84,6 +93,14 @@ def build_mp_budavar() -> CoD2MapBuilder:
     build_sector_1_tarnok_hub(m)        # Sector 1: Tárnok utca Hub, 2-Story Baroque House & Townhouses
     build_sector_4_rampart_habsburg(m)  # Sector 4: Danube Panorama Rampart, Turul Terrace & Habsburg Gate
     build_sector_5_palota_hunyadi(m)    # Sector 5: Hunyadi Courtyard, Mátyás kútja, Lion Gate & Royal Palace
+
+    # v1.9 Sculpted Interiors (Szent István Hall + SDF Bust, Ruszwurm/1943 Apt, Main Tower, Kazamata)
+    build_szent_istvan_hall_v19(m)
+    build_tarnok_house_v19(m)
+    build_main_tower_v19(m)
+    build_kazamata_v19(m)
+    # v1.9 Living 1943 Buda Castle Exterior (Trees, Ivy, Geraniums, Gas Lamps, Litfaßsäule, Awnings, Flak 88)
+    build_exterior_1943_living_city(m)
 
     # =========================================================================
     # 7. ALL 5 GAMETYPE ENTITIES (DM, TDM, SD, CTF, HQ) + INTERMISSION CAMERA
@@ -260,12 +277,15 @@ precacheFX()
 {
 \tlevel._effect["kubel_fire"] = loadfx("fx/fire/tank_fire_engine.efx");
 \tlevel._effect["casemate_mist"] = loadfx("fx/misc/fogbank_small_duhoc.efx");
+\tlevel._effect["plaza_dust"] = loadfx("fx/dust/dust_wind_eldaba.efx");
 }
 
 spawnWorldFX()
 {
 \tmaps\\mp\\_fx::loopfx("kubel_fire", (456, 64, 28), 0.8, (456, 64, 38));
 \tmaps\\mp\\_fx::loopfx("casemate_mist", (-624, 0, -116), 2.5, (-624, 0, -106));
+\tmaps\\mp\\_fx::loopfx("plaza_dust", (220, 740, 82), 3.2, (220, 740, 92));
+\tmaps\\mp\\_fx::loopfx("plaza_dust", (192, -880, 18), 3.5, (192, -880, 28));
 }
 """
     with open(os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar_fx.gsc"), "w", encoding="utf-8") as f:

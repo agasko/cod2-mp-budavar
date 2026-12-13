@@ -838,42 +838,7 @@ def _build_castle_hill_escarpment_and_landmarks(m: CoD2MapBuilder):
     _s0_box(m, 1108.0, -266.0, -224.0, 1128.0, -174.0, -208.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=64.0)
     _s0_box(m, 1128.0, -234.0, -222.0, 1132.0, -206.0, -204.0, TRIM, visible_faces=("px", "ny", "py", "pz"), tex_scale=32.0)
 
-    # --- 3G. Budavári Sikló Funicular Track, Stepped Retaining Walls & 2 Wooden Carriages (Y ≈ -80..+40) ---
-    # Inclined stone viaduct ramp [X=972..1336, Y=-66..+26, Z=-410..-36]
-    _s0_wedge(m, 972.0, -66.0, -410.0, 1336.0, 26.0, -36.0, "-x", ASHLAR, mat_sides="caulk", mat_high_back=STONE, mat_bottom="caulk", tex_scale=96.0)
-    # Stepped limestone cheek retaining walls flanking the incline [Y=-80..-66 & Y=+26..+40]
-    n_steps_siklo = 6
-    dx_sk = (1336.0 - 972.0) / n_steps_siklo
-    for ks in range(n_steps_siklo):
-        sx0 = round(972.0 + ks * dx_sk, 1)
-        sx1 = round(972.0 + (ks + 1) * dx_sk, 1)
-        zt = round(-30.0 - (ks * 0.86 / n_steps_siklo) * 356.0, 1)
-        vis_s = ("px", "ny", "py", "pz") if ks > 0 else ("nx", "px", "ny", "py", "pz")
-        _s0_box(m, sx0, -80.0, -412.0, sx1, -66.0, zt, STONE, mats={"pz": TRIM}, visible_faces=vis_s, tex_scale=64.0)
-        _s0_box(m, sx0,  26.0, -412.0, sx1,  40.0, zt, STONE, mats={"pz": TRIM}, visible_faces=vis_s, tex_scale=64.0)
-
-    # Twin parallel wrought-iron funicular track ribbons ascending the viaduct
-    for ry_tr in (-43.0, 3.0):
-        rail_pts = [
-            (1332.0, ry_tr, -404.0),
-            (1212.0, ry_tr, -281.0),
-            (1092.0, ry_tr, -158.0),
-            ( 976.0, ry_tr,  -38.0),
-        ]
-        m.add_ribbon_extrusion(rail_pts, width=4.0, height=3.5, material=IRON, uv_scale=48.0, lm_patch_tiles=2)
-
-    # Lower Sikló Neo-Renaissance entrance pavilion at Clark Ádám tér
-    m.add_rotated_building(
-        cx=1372.0, cy=-20.0, z0=-412.0,
-        length=52.0, depth=104.0, h_wall=72.0, h_roof=22.0, yaw_deg=0.0,
-        mat_wall=OCHRE, mat_roof=COPPER, mat_trim=TRIM, roof_type="hipped",
-    )
-
-    # Two ascending stepped wooden funicular carriages passing mid-slope (Zero Z-fight!)
-    for cx_car, cy_car, cz_car in ((1112.0, 3.0, -172.0), (1196.0, -43.0, -258.0)):
-        _s0_box(m, cx_car - 28.0, cy_car - 13.0, cz_car, cx_car + 28.0, cy_car + 13.0, cz_car + 26.0, OAK, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
-        _s0_box(m, cx_car - 24.0, cy_car - 12.0, cz_car + 26.0, cx_car + 24.0, cy_car + 12.0, cz_car + 38.0, WIN, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
-        _s0_box(m, cx_car - 30.0, cy_car - 15.0, cz_car + 38.0, cx_car + 30.0, cy_car + 15.0, cz_car + 43.0, COPPER, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
+    # --- 3G. Budavári Sikló Funicular: upgraded in v1.9 via danube_funicular_ships_v19.build_danube_funicular_and_ships_v19(m) ---
 
     # --- 3H. Várkert Bazár (Miklós Ybl Neo-Renaissance Arcades, Loggias & Gloriette Pavilions, Y ≈ -1150..-420) ---
     pavilions_y = [(-1150.0, -1054.0), (-834.0, -736.0), (-516.0, -420.0)]

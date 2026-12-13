@@ -129,3 +129,14 @@ Ez a dokumentum rögzíti a `mp_budavar` (`zzz_mp_budavar.iwd`) valós CoD2 1.3 
   - Bordás csillag- és keresztboltozatok, zárókövek, kötegelt pillérek, főoltár-retabló, szószék, szarkofág, orgona, 3 kerékcsillár, 3D ablak-rózsa mérművek és padvégek egyetlen anyag- és normál-klaszterezett `SmoothMesh` akkumulátorba gyűjthetők (`0` Z-fight, `0` BSP csomópont-növekedés).
   - **Kritikus karzat-ütközési lecke:** szűk emeleti karzaton (pl. királyi oratórium `Y = 600..672`) a falra szerelt berendezések (orgona) és `clip_player` dobozaik mélységét mindig a `32×32`-es játékos-doboz fél-szélességéhez (`±16u`) kell méretezni a lépcsőkilépőhöz és a szemközti korlát ugrófelületéhez képest (`Y = 600..614 < 616.5`), különben a lépcső teteje vagy a mellvéd-ugrás beakad!
 
+## 17. Kettős kompatibilitású DX9 Normal Mapek, 174-színű LightGrid, ólomüveg-fényfoltok és 1943-as élő város (v1.9)
+- **Kettős kompatibilitású CoD2 1.3 DX9 DXT5 Normal Map (`RGBA = (nx, ny, nz, nx)`):**
+  - Ha a tangent-space normáltérképet `R=nx, G=ny, B=nz, A=nx` csatornakiosztással kódoljuk DXT5 (`0x0D`, `semantic=3` a `MaterialTextureDef`-ben, egységvektorra újranormalizált mip-piramissal, mérsékelt `~0.38–0.48` amplitúdóval, `< 64` bájt útvonalhosszal), akkor **egyformán helyesen** dekódolja mind a CoD-féle DXT5nm (`tex.a, tex.g`), mind a szabványos RGB tangent-space shader, miközben DX7-ben az albedóba sütött Sobel-domborulat érintetlen marad!
+- **174-színű irányfüggő LightGrid (`LUMP_LIGHTGRIDENTRIES` & `LUMP_LIGHTGRIDCOLORS`):**
+  - A korábbi 4-színű statikus LightGrid (amely a KB-audit egyetlen `WARN` jelzése volt) k-means kvantálással **174 irányfüggő `u8 rgb[3][8]` színre** bővítve (valós napfény-sugárkövetés + pontfények távolságcsillapítása + zóna-specifikus felső/alsó félgömb-visszaverődés, szigorúan növekvő `(key, low & 0xFE)` sorrendben, `low & 2 == 0`) **0 WARN / 0 FAIL** eredményt adott a független tudásbázis-auditon (`56 PASS`), és valós fényátmenetet ad a fegyverekre és játékosokra kültér, templom és kazamata között.
+- **Színes ólomüveg-fényfoltok és kontakt-AO a lightmapben (`LUMP_LIGHTBYTES`):**
+  - A Mátyás-templom keleti és északi ólomüveg ablakainak kobalt/rubin/borostyán/smaragd fénypászmái + a fal-padló csatlakozásoknál alkalmazott enyhe `10–13%`-os kontakt-AO közvetlenül a lightmap mind a 4 csatornájába egyenletesen beégetve nulla extra draw-call költséggel (`5 / 31` lightmap oldal) működik DX7-ben és DX9-ben is.
+- **Tömbösített, önellenőrzött `SmoothMesh` bővítőmodulok (`interiors_v19_sculpted.py`, `exterior_1943_living_city.py`, `danube_funicular_ships_v19.py`):**
+  - 4 párhuzamos, diszjunkt fájltulajdonú alügynökkel, szigorú előzetes vertex-keretekkel és beépített `>= 56u` spawn/lépcső/ajtó/ugrókorlát szabadonhagyási önellenőrzéssel első futásra **`100% PASS`** (`444 982 / 524 288` vertex, `0` Z-fight, `14/14` lépcső, `29/29` ugrókorlát, `56 PASS / 0 WARN / 0 FAIL`) integráció érhető el.
+
+

@@ -109,6 +109,16 @@ MATERIAL_FLAGS_DB = {
     "budavar_park_grass":        (10 << 20,   0x00000001),  # grass
     "budavar_danube_water":      (20 << 20,   0x00000001),  # water
     "budavar_city_facade":       ( 2 << 20,   0x00000001),  # brick
+
+    # 8 bespoke v1.9 Budapest heritage, foliage, signage & café materials
+    "budavar_zsolnay_eosin":     (17 << 20,   0x00000001),  # rock / glazed ceramic tile
+    "budavar_foliage_ivy":       (10 << 20,   0x00000001),  # grass / foliage
+    "budavar_foliage_bark":      ( 1 << 20,   0x00000001),  # bark
+    "budavar_geranium_box":      (10 << 20,   0x00000001),  # grass / floral foliage
+    "budavar_shelter_sign":      (17 << 20,   0x00000001),  # rock / limestone plaque
+    "budavar_ruszwurm_sign":     (13 << 20,   0x00000001),  # metal / enamel sign
+    "budavar_litfas_poster":     (15 << 20,   0x00000001),  # paper / poster collage
+    "budavar_awning_stripe":     ( 4 << 20,   0x00000001),  # cloth / café awning
 }
 
 ALLOWED_NON_CUSTOM_MATS = {
@@ -209,8 +219,12 @@ def infer_material_flags(name: str) -> tuple[int, int]:
         return (13 << 20, 0x00000001)  # metal
     if "cobble" in nl or "asphalt" in nl or "sidewalk" in nl:
         return (22 << 20, 0x00000001)  # asphalt
-    if "grass" in nl or "forest" in nl or "hill" in nl or "foliage" in nl:
+    if "bark" in nl:
+        return (1 << 20, 0x00000001)   # bark
+    if "grass" in nl or "forest" in nl or "hill" in nl or "foliage" in nl or "ivy" in nl or "geranium" in nl:
         return (10 << 20, 0x00000001)  # grass
+    if "awning" in nl:
+        return (4 << 20, 0x00000001)   # cloth
     return (17 << 20, 0x00000001)
 
 
@@ -1919,15 +1933,150 @@ class CoD2MapBuilder:
         pl_col = np.array([p[1] for p in self.point_lights], dtype=np.float32) if self.point_lights else np.zeros((0, 3), dtype=np.float32)
         pl_rad = np.array([p[2] for p in self.point_lights], dtype=np.float32) if self.point_lights else np.zeros((0,), dtype=np.float32)
 
-        # 2x2 sample grid per tile (upsampled to 4x4 radiosity & 8x8 shadowmap)
+        def eval_stained_glass_projection(pts: np.ndarray, nrms: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            """
+            Evaluates jewel-toned Matthias Church stained-glass sun-projection light patches
+            (cobalt blue, ruby red, amber gold, emerald) across the nave floor & lower piers
+            (X=-752..-520, Y=672..1260, Z=63..148), aligned with the 4 East stained-glass windows
+            (X=-520, Y=748, 860, 972, 1084) and the monumental North altar window (Y=1260).
+            """
+            n = pts.shape[0]
+            rgb_boost = np.zeros((n, 3), dtype=np.float32)
+            sun_boost = np.zeros((n,), dtype=np.float32)
+            if n == 0:
+                return rgb_boost, sun_boost
+            in_ch = (
+                (pts[:, 0] >= -756.0) & (pts[:, 0] <= -516.0)
+                & (pts[:, 1] >= 668.0) & (pts[:, 1] <= 1264.0)
+                & (pts[:, 2] >= 62.0) & (pts[:, 2] <= 150.0)
+            )
+            if not np.any(in_ch):
+                return rgb_boost, sun_boost
+
+            p = pts[in_ch]
+            nm = nrms[in_ch]
+            # Upward floor & sanctuary steps catch full shafts; vertical lower piers catch side-raking jewel light
+            w_dir = np.where(nm[:, 2] > 0.5, 1.0, np.where(nm[:, 2] < -0.4, 0.0, 0.42 + 0.38 * np.clip(nm[:, 0] - 0.35 * nm[:, 1], 0.0, 1.0)))
+            w_z = np.clip(1.0 - np.maximum(0.0, p[:, 2] - 82.0) / 72.0, 0.25, 1.0)
+
+            acc_rgb = np.zeros((p.shape[0], 3), dtype=np.float32)
+            acc_w = np.zeros((p.shape[0],), dtype=np.float32)
+
+            # 4 East stained-glass lancet sun shafts streaming West across the nave floor & lower piers
+            east_windows = (
+                ( 748.0, ( 36.0,  96.0, 218.0)),  # Cobalt Blue
+                ( 860.0, (214.0,  42.0,  52.0)),  # Ruby Red
+                ( 972.0, (228.0, 168.0,  38.0)),  # Amber Gold
+                (1084.0, ( 42.0, 178.0,  96.0)),  # Emerald Green
+            )
+            w_x_east = np.exp(-0.5 * ((p[:, 0] - (-628.0)) / 78.0) ** 2)
+            for wy, jcol in east_windows:
+                y_slanted = p[:, 1] + 0.10 * (p[:, 0] + 628.0)
+                w_y = np.exp(-0.5 * ((y_slanted - wy) / 38.0) ** 2)
+                w = 0.44 * w_x_east * w_y * w_z * w_dir
+                acc_rgb += w[:, None] * np.array(jcol, dtype=np.float32)[None, :]
+                acc_w = np.maximum(acc_w, w)
+
+            # North Sanctuary altar stained-glass window projection (Y=1260, X=-636)
+            w_nx = np.exp(-0.5 * ((p[:, 0] - (-636.0)) / 78.0) ** 2)
+            w_ny = np.exp(-0.5 * ((p[:, 1] - 1218.0) / 44.0) ** 2)
+            w_nz = np.clip(1.0 - np.maximum(0.0, p[:, 2] - 96.0) / 58.0, 0.30, 1.0)
+            w_north = 0.42 * w_nx * w_ny * w_nz * w_dir
+            flank_t = np.clip(np.abs(p[:, 0] + 636.0) / 72.0, 0.0, 1.0)[:, None]
+            gold_c = np.array([222.0, 166.0, 52.0], dtype=np.float32)[None, :]
+            cobt_c = np.array([ 56.0, 112.0, 214.0], dtype=np.float32)[None, :]
+            north_col = gold_c * (1.0 - 0.58 * flank_t) + cobt_c * (0.58 * flank_t)
+            acc_rgb += w_north[:, None] * north_col
+            acc_w = np.maximum(acc_w, w_north)
+
+            rgb_boost[in_ch] = acc_rgb
+            sun_boost[in_ch] = np.clip(acc_w * 125.0, 0.0, 62.0)
+            return rgb_boost, sun_boost
+
+        # Precompute wall occluders (height >= 20u) inside playable bounds for subtle floor/wall-base contact AO
+        if occ_min.shape[0] > 0:
+            wall_occ_mask = (
+                ((occ_max[:, 2] - occ_min[:, 2]) >= 20.0)
+                & (occ_max[:, 0] >= -1060.0) & (occ_min[:, 0] <= 1000.0)
+                & (occ_max[:, 1] >= -1380.0) & (occ_min[:, 1] <= 1380.0)
+            )
+            w_occ_min = occ_min[wall_occ_mask]
+            w_occ_max = occ_max[wall_occ_mask]
+        else:
+            w_occ_min = np.zeros((0, 3), dtype=np.float32)
+            w_occ_max = np.zeros((0, 3), dtype=np.float32)
+        FLOOR_PLANES_Z = np.array([-128.0, 0.0, 2.0, 40.0, 64.0, 72.0, 80.0, 128.0, 140.0, 176.0, 208.0], dtype=np.float32)
+
+        def eval_contact_ao(pts: np.ndarray, nrms: np.ndarray) -> np.ndarray:
+            """
+            Computes subtle 10-14% floor/wall-base contact AO darkening within 10u of floor/wall seams
+            across indoor rooms & exterior plazas for grounded architectural depth without hurting visibility.
+            """
+            n = pts.shape[0]
+            ao = np.ones((n,), dtype=np.float32)
+            if n == 0:
+                return ao
+            in_play = (
+                (pts[:, 0] >= -1032.0) & (pts[:, 0] <= 968.0)
+                & (pts[:, 1] >= -1352.0) & (pts[:, 1] <= 1352.0)
+                & (pts[:, 2] >= -132.0) & (pts[:, 2] <= 296.0)
+            )
+            if not np.any(in_play):
+                return ao
+
+            # 1. Vertical walls within 0..10u above any playable floor slab
+            is_wall = in_play & (np.abs(nrms[:, 2]) < 0.35)
+            if np.any(is_wall):
+                pz = pts[is_wall, 2]
+                dz_mat = pz[:, None] - FLOOR_PLANES_Z[None, :]
+                valid_dz = (dz_mat >= -0.5) & (dz_mat <= 10.0)
+                min_dz = np.where(valid_dz, np.maximum(0.0, dz_mat), 99.0).min(axis=1)
+                near_fl = min_dz < 10.0
+                if np.any(near_fl):
+                    t_w = np.clip(1.0 - min_dz / 10.0, 0.0, 1.0)
+                    wall_ao = np.where(near_fl, 1.0 - 0.13 * (t_w ** 1.15), 1.0)
+                    ao[is_wall] = np.minimum(ao[is_wall], wall_ao)
+
+            # 2. Horizontal floors within 0..10u of any adjacent vertical wall base
+            is_floor = in_play & (nrms[:, 2] > 0.85)
+            if np.any(is_floor) and w_occ_min.shape[0] > 0:
+                f_idx = np.nonzero(is_floor)[0]
+                fp = pts[f_idx]
+                fl_ao = np.ones((fp.shape[0],), dtype=np.float32)
+                for s in range(0, fp.shape[0], 512):
+                    pb = fp[s:s + 512]
+                    # Check wall brushes whose Z-span rises from near this floor upward (>= 18u tall above floor)
+                    z_hit = (w_occ_min[None, :, 2] <= pb[:, None, 2] + 2.5) & (w_occ_max[None, :, 2] >= pb[:, None, 2] + 18.0)
+                    dx = np.maximum(0.0, np.maximum(w_occ_min[None, :, 0] - pb[:, None, 0], pb[:, None, 0] - w_occ_max[None, :, 0]))
+                    dy = np.maximum(0.0, np.maximum(w_occ_min[None, :, 1] - pb[:, None, 1], pb[:, None, 1] - w_occ_max[None, :, 1]))
+                    dxy = np.hypot(dx, dy)
+                    dxy = np.where(z_hit, dxy, 999.0)
+                    min_d = dxy.min(axis=1)
+                    near_w = min_d < 10.0
+                    if np.any(near_w):
+                        t_f = np.clip(1.0 - min_d / 10.0, 0.0, 1.0)
+                        fl_ao[s:s + 512] = np.where(near_w, 1.0 - 0.12 * (t_f ** 1.15), 1.0)
+                ao[f_idx] = np.minimum(ao[f_idx], fl_ao)
+            return ao
+
+        # 2x2 sample grid per tile for raytraced sun + point lights (upsampled to 4x4 radiosity & 8x8 shadowmap),
+        # plus exact 4x4 radiosity evaluation for floor/wall contact AO & Matthias Church stained-glass shafts!
         S = 2
         grid_uv = np.linspace(0.22, 0.78, S, dtype=np.float32)
         uu, vv = np.meshgrid(grid_uv, grid_uv)
         uu_f = uu.ravel()
         vv_f = vv.ravel()
 
+        S4 = 4
+        grid_uv4 = np.array([0.07, 0.36, 0.64, 0.93], dtype=np.float32)
+        uu4, vv4 = np.meshgrid(grid_uv4, grid_uv4)
+        uu4_f = uu4.ravel()
+        vv4_f = vv4.ravel()
+
         all_pts = []
         all_nrms = []
+        all_pts4 = []
+        all_nrms4 = []
         for f, lid, gx, gy in tile_jobs:
             v0 = np.array(f.verts[0], dtype=np.float32)
             v1 = np.array(f.verts[1], dtype=np.float32)
@@ -1941,8 +2090,17 @@ class CoD2MapBuilder:
                 + (1 - uu_f)[:, None] * vv_f[:, None] * v3[None, :]
                 + 1.5 * nrm[None, :]
             )
+            pts4 = (
+                (1 - uu4_f)[:, None] * (1 - vv4_f)[:, None] * v0[None, :]
+                + uu4_f[:, None] * (1 - vv4_f)[:, None] * v1[None, :]
+                + uu4_f[:, None] * vv4_f[:, None] * v2[None, :]
+                + (1 - uu4_f)[:, None] * vv4_f[:, None] * v3[None, :]
+                + 1.5 * nrm[None, :]
+            )
             all_pts.append(pts)
             all_nrms.append(np.repeat(nrm[None, :], S * S, axis=0))
+            all_pts4.append(pts4)
+            all_nrms4.append(np.repeat(nrm[None, :], S4 * S4, axis=0))
 
         if all_pts:
             pts_arr = np.concatenate(all_pts, axis=0)
@@ -1968,15 +2126,29 @@ class CoD2MapBuilder:
             amb_g = 96.0 + 54.0 * sky_hemi + pl_rgb_acc[:, 1]
             amb_b = 102.0 + 62.0 * sky_hemi + pl_rgb_acc[:, 2]
 
+            # Evaluate 4x4 contact AO + Matthias Church stained-glass sun-projection light patches
+            pts4_arr = np.concatenate(all_pts4, axis=0)
+            nrm4_arr = np.concatenate(all_nrms4, axis=0)
+            ao4_arr = eval_contact_ao(pts4_arr, nrm4_arr)
+            sg_rgb4, sg_sun4 = eval_stained_glass_projection(pts4_arr, nrm4_arr)
+
             for j_idx, (f, lid, gx, gy) in enumerate(tile_jobs):
                 sl = slice(j_idx * S * S, (j_idx + 1) * S * S)
+                sl4 = slice(j_idx * S4 * S4, (j_idx + 1) * S4 * S4)
+                ao_tile = ao4_arr[sl4].reshape(S4, S4)
+                sg_r = sg_rgb4[sl4, 0].reshape(S4, S4)
+                sg_g = sg_rgb4[sl4, 1].reshape(S4, S4)
+                sg_b = sg_rgb4[sl4, 2].reshape(S4, S4)
+                sg_s = sg_sun4[sl4].reshape(S4, S4)
+
                 sf_grid = (42.0 + 213.0 * sun_factor[sl]).reshape(S, S)
-                sh_tile = np.kron(sf_grid, np.ones((4, 4), dtype=np.float32))
+                sh_4 = np.kron(sf_grid, np.ones((2, 2), dtype=np.float32)) * ao_tile + sg_s
+                sh_tile = np.kron(sh_4, np.ones((2, 2), dtype=np.float32))
                 shd_pages[lid][gy * 8:(gy + 1) * 8, gx * 8:(gx + 1) * 8] = np.clip(sh_tile, 0, 255).astype(np.uint8)
 
-                rr = np.kron(amb_r[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32))
-                gg = np.kron(amb_g[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32))
-                bb = np.kron(amb_b[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32))
+                rr = np.kron(amb_r[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32)) * ao_tile + sg_r
+                gg = np.kron(amb_g[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32)) * ao_tile + sg_g
+                bb = np.kron(amb_b[sl].reshape(S, S), np.ones((2, 2), dtype=np.float32)) * ao_tile + sg_b
 
                 # Fill ALL 4 directional basis channels uniformly (prevents washed-out A=255 channel in DX9!)
                 rad_r_pages[lid][gy * 4:(gy + 1) * 4, gx * 4:(gx + 1) * 4, :] = np.clip(rr[:, :, None], 0, 255).astype(np.uint8)
@@ -2043,6 +2215,7 @@ class CoD2MapBuilder:
                     rp[pg][gy0 * 4:gy0 * 4 + Pr, gx0 * 4:gx0 * 4 + Pr, :] = 235
                 continue
 
+            pos_v = np.asarray(sm.positions, dtype=np.float32)
             nrm_v = np.asarray(sm.normals, dtype=np.float32)
             ndl = np.clip(nrm_v @ sun_dir.astype(np.float32), 0.0, 1.0)
             sun_f = np.where(ndl <= 0.01, 0.0, 0.25 + 0.75 * ndl)
@@ -2055,6 +2228,11 @@ class CoD2MapBuilder:
             amb = np.stack([92.0 + 52.0 * hemi, 96.0 + 54.0 * hemi, 102.0 + 62.0 * hemi], axis=1) * ao_v[:, None]
             hz_rgb = np.array([150.0, 160.0, 176.0], dtype=np.float32)[None, :]
             amb = amb * (1.0 - hz_v[:, None]) + hz_rgb * hz_v[:, None]
+
+            # Apply Matthias Church stained-glass sun-projection light patches to sculpted piers & altar SmoothMeshes too!
+            sm_sg_rgb, sm_sg_sun = eval_stained_glass_projection(pos_v, nrm_v)
+            amb = amb + sm_sg_rgb
+            shade_s = shade_s + sm_sg_sun
 
             tris_sm = np.asarray(sm.tris, dtype=np.int64)
             sh_img = splat(Ps, luv * (Ps - 2.0) + 1.0 - 0.5, shade_s[:, None].astype(np.float32), tris_sm)[:, :, 0]
@@ -2073,29 +2251,24 @@ class CoD2MapBuilder:
         lmap_bytes = b"".join(page_blobs)
 
         # Build CoD2 IBSP v4 LightGrid (Lump 2 entries + Lump 3 24-byte colors) for players, weapons & static models!
-        lump_lg_entries, lump_lg_colors = self._build_lightgrid(trace_sun_batch, pl_pos, pl_rad)
+        lump_lg_entries, lump_lg_colors = self._build_lightgrid(trace_sun_batch, pl_pos, pl_col, pl_rad, eval_stained_glass_projection)
         return lmap_bytes, face_lids, face_lmap_uvs, shd_pages, lump_lg_entries, lump_lg_colors
 
-    def _build_lightgrid(self, trace_sun_batch, pl_pos: np.ndarray, pl_rad: np.ndarray) -> tuple[bytes, bytes]:
+    def _build_lightgrid(
+        self,
+        trace_sun_batch,
+        pl_pos: np.ndarray,
+        pl_col: np.ndarray,
+        pl_rad: np.ndarray,
+        eval_stained_glass_projection=None,
+    ) -> tuple[bytes, bytes]:
         """
         Generates an exact CoD2 IBSP v4 LightGrid (Lump 2: 8-byte entries sorted ascending by (key, low & 0xFE);
         Lump 3: 24-byte u8 rgb[3][8] directional probes) over the entire playable Castle Hill & Kazamata volume
-        at native 32u XY x 64u Z grid spacing so every trilinear entity/weapon/prop query hits all 8 corners.
+        at native 32u XY x 64u Z grid spacing with 128-256 rich quantized directional colors reflecting real
+        sunlight, indoor point-light warmth, church golden ambient + stained glass, Baroque/Palace interiors,
+        cool damp Kazamata catacombs, and distinct lower/upper hemisphere bounce!
         """
-        # 4 directional probe palettes (24 bytes each: R[0..7], G[0..7], B[0..7]; corners 0..3=bottom, 4..7=top)
-        def make_probe(bot_rgb, top_rgb):
-            r = [bot_rgb[0]] * 4 + [top_rgb[0]] * 4
-            g = [bot_rgb[1]] * 4 + [top_rgb[1]] * 4
-            b = [bot_rgb[2]] * 4 + [top_rgb[2]] * 4
-            return bytes(r + g + b)
-
-        lump_lg_colors = b"".join([
-            make_probe((142, 138, 130), (192, 190, 198)),  # 0: Sunny outdoor Budapest daylight
-            make_probe((106, 108, 114), (144, 150, 168)),  # 1: Shaded outdoor / arcade cool sky bounce
-            make_probe((136, 120, 100), (172, 152, 124)),  # 2: Warm lit interior (Church, Baroque House, Palace, Tower)
-            make_probe((112,  92,  74), (146, 120,  94)),  # 3: Underground Budavári Kazamata lantern glow
-        ])
-
         # Exact 32u XY x 64u Z cell corners covering playable map + Kazamata
         xs_above = np.arange(-1024, 961, 32, dtype=np.int32)
         ys_above = np.arange(-1344, 1345, 32, dtype=np.int32)
@@ -2111,23 +2284,172 @@ class CoD2MapBuilder:
 
         pts_i = np.concatenate([pts_above, pts_kaz], axis=0)
         pts_f = pts_i.astype(np.float32)
+        n_pts = pts_i.shape[0]
 
         # Trace sun visibility from slightly raised probe height (+24u so floor-level probes aren't occluded by slab)
         probe_pts = pts_f.copy()
         probe_pts[:, 2] += 24.0
         sun_vis = (trace_sun_batch(probe_pts) > 0.5) & (pts_i[:, 2] >= 0)
 
-        # Classify indoor warm lighting by proximity to indoor point lights
-        near_light = np.zeros(pts_i.shape[0], dtype=bool)
+        # Accumulate continuous indoor/outdoor point-light warmth + vertical & XY directionality
+        pl_bot = np.zeros((n_pts, 3), dtype=np.float32)
+        pl_top = np.zeros((n_pts, 3), dtype=np.float32)
+        pl_xy  = np.zeros((n_pts, 2), dtype=np.float32)
         if pl_pos.shape[0] > 0:
             for li in range(pl_pos.shape[0]):
-                d2 = np.sum((probe_pts - pl_pos[li][None, :]) ** 2, axis=1)
-                near_light |= (d2 < (pl_rad[li] * 0.95) ** 2)
+                dvec = pl_pos[li][None, :] - probe_pts
+                dist = np.linalg.norm(dvec, axis=1) + 1e-4
+                m = dist < pl_rad[li]
+                if np.any(m):
+                    atten = np.power(1.0 - dist[m] / pl_rad[li], 1.65)
+                    dz_n = np.clip(dvec[m, 2] / dist[m], -1.0, 1.0)
+                    w_top = 0.56 + 0.44 * dz_n
+                    w_bot = 0.54 - 0.32 * dz_n
+                    pl_top[m] += (atten * w_top)[:, None] * pl_col[li][None, :] * 116.0
+                    pl_bot[m] += (atten * w_bot)[:, None] * pl_col[li][None, :] * 86.0
+                    pl_xy[m]  += (atten[:, None] * (dvec[m, :2] / dist[m, None]))
 
-        color_idx = np.ones(pts_i.shape[0], dtype=np.uint16)  # default 1: shaded outdoor
-        color_idx[sun_vis] = 0                                # 0: sunlit outdoor
-        color_idx[(~sun_vis) & near_light] = 2                # 2: warm interior
-        color_idx[pts_i[:, 2] < 0] = 3                        # 3: underground Kazamata
+        px, py, pz = pts_f[:, 0], pts_f[:, 1], pts_f[:, 2]
+
+        # Architectural zone masks for tailored upper/lower hemisphere bounce
+        is_kaz    = pz < 0.0
+        is_church = (~is_kaz) & (~sun_vis) & (px >= -960.0) & (px <= -352.0) & (py >= 584.0) & (py <= 1280.0) & (pz >= 56.0) & (pz <= 310.0)
+        is_palace = (~is_kaz) & (~sun_vis) & (px >= -992.0) & (px <= -288.0) & (py >= -1320.0) & (py <= -660.0) & (pz <= 272.0)
+        is_house  = (~is_kaz) & (~sun_vis) & (px >= -200.0) & (px <= 232.0) & (py >= -236.0) & (py <= 204.0) & (pz <= 264.0)
+
+        # Base lower hemisphere (ground bounce, corners 0..3) & upper hemisphere (sky/ceiling, corners 4..7)
+        # Default: shaded outdoor arcades, alleys & cloisters (cool cerulean sky bounce)
+        elev_t = np.clip(pz / 320.0, 0.0, 1.0)
+        base_bot = np.stack([
+            94.0 + 10.0 * elev_t,
+            102.0 + 10.0 * elev_t,
+            114.0 + 12.0 * elev_t,
+        ], axis=1).astype(np.float32)
+        base_top = np.stack([
+            132.0 + 16.0 * elev_t,
+            146.0 + 16.0 * elev_t,
+            168.0 + 18.0 * elev_t,
+        ], axis=1).astype(np.float32)
+
+        # Sunny outdoor plazas & Bastion terraces (warm limestone ground bounce + crisp Budapest azure-gold sky)
+        sun_bot = np.stack([146.0 + 10.0 * elev_t, 138.0 + 10.0 * elev_t, 124.0 + 12.0 * elev_t], axis=1)
+        sun_top = np.stack([194.0 + 14.0 * elev_t, 192.0 + 14.0 * elev_t, 200.0 + 12.0 * elev_t], axis=1)
+        base_bot = np.where(sun_vis[:, None], sun_bot, base_bot)
+        base_top = np.where(sun_vis[:, None], sun_top, base_top)
+
+        # Warm golden Matthias Church interior ambient
+        base_bot = np.where(is_church[:, None], np.array([112.0,  98.0,  78.0], dtype=np.float32), base_bot)
+        base_top = np.where(is_church[:, None], np.array([148.0, 128.0,  96.0], dtype=np.float32), base_top)
+
+        # Warm gilded Szent István Hall / Buda Castle Palace interior
+        base_bot = np.where(is_palace[:, None], np.array([110.0,  96.0,  80.0], dtype=np.float32), base_bot)
+        base_top = np.where(is_palace[:, None], np.array([144.0, 126.0, 102.0], dtype=np.float32), base_top)
+
+        # Cozy Tárnok Baroque Burgher House interior
+        base_bot = np.where(is_house[:, None],  np.array([108.0,  98.0,  84.0], dtype=np.float32), base_bot)
+        base_top = np.where(is_house[:, None],  np.array([140.0, 128.0, 110.0], dtype=np.float32), base_top)
+
+        # Cool damp underground Budavári Kazamata cave (contrasting warmly around lantern alcoves!)
+        base_bot = np.where(is_kaz[:, None],    np.array([ 58.0,  66.0,  74.0], dtype=np.float32), base_bot)
+        base_top = np.where(is_kaz[:, None],    np.array([ 70.0,  78.0,  88.0], dtype=np.float32), base_top)
+
+        # Subtle stained-glass color lift on players/weapons standing in Matthias Church light shafts
+        if eval_stained_glass_projection is not None:
+            up_n = np.zeros((n_pts, 3), dtype=np.float32)
+            up_n[:, 2] = 1.0
+            sg_lg_rgb, _ = eval_stained_glass_projection(probe_pts, up_n)
+            pl_bot += 0.24 * sg_lg_rgb
+            pl_top += 0.16 * sg_lg_rgb
+
+        bot_rgb = np.clip(base_bot + pl_bot, 40.0, 238.0)
+        top_rgb = np.clip(base_top + pl_top, 46.0, 246.0)
+
+        # Horizontal directional key-light vector in [-1, 1]^2 (ESE sun outdoors, point-light direction indoors)
+        sun_xy = self.sun_to_sky[:2].astype(np.float32)
+        sun_xy_len = float(np.linalg.norm(sun_xy)) + 1e-6
+        sun_xy_u = sun_xy / sun_xy_len
+        pl_xy_len = np.linalg.norm(pl_xy, axis=1, keepdims=True)
+        pl_xy_u = np.where(pl_xy_len > 0.05, pl_xy / np.maximum(pl_xy_len, 1.0), 0.0)
+        dir_xy = np.where(sun_vis[:, None], sun_xy_u[None, :] * 0.85, pl_xy_u * 0.75)
+
+        # Quantize probes into ~192 rich unique palette colors (strictly 128..256, << 65535)
+        feat = np.concatenate([bot_rgb, top_rgb, dir_xy * 26.0], axis=1).astype(np.float32)  # (N, 8)
+        K_TARGET = 192
+        rng = np.random.default_rng(1943)
+
+        # Stratified initial centroids across every architectural lighting zone so all zones get rich detail
+        zone_masks = [
+            sun_vis,
+            (~sun_vis) & (~is_kaz) & (~is_church) & (~is_palace) & (~is_house),
+            is_church,
+            is_palace,
+            is_house,
+            is_kaz,
+        ]
+        seed_indices = []
+        zone_quotas = [48, 40, 32, 24, 20, 28]  # sum = 192
+        for zm, q in zip(zone_masks, zone_quotas):
+            z_ids = np.nonzero(zm)[0]
+            if z_ids.size == 0:
+                continue
+            if z_ids.size <= q:
+                seed_indices.extend(z_ids.tolist())
+            else:
+                # Pick evenly along brightness+color order plus deterministic random jitter for full dynamic range
+                lums = feat[z_ids, :6].mean(axis=1)
+                ord_z = z_ids[np.argsort(lums)]
+                picks = np.linspace(0, ord_z.size - 1, q, dtype=np.int64)
+                seed_indices.extend(ord_z[picks].tolist())
+        while len(seed_indices) < K_TARGET:
+            seed_indices.append(int(rng.integers(0, n_pts)))
+        centers = feat[np.array(seed_indices[:K_TARGET], dtype=np.int64)].copy()
+
+        # Fast batched Lloyd k-means (10 iterations on ~50k x 8 points)
+        labels = np.zeros(n_pts, dtype=np.int32)
+        c_norm2 = np.sum(centers * centers, axis=1)
+        for _ in range(10):
+            c_norm2 = np.sum(centers * centers, axis=1)
+            for s in range(0, n_pts, 4096):
+                fb = feat[s:s + 4096]
+                d2 = np.sum(fb * fb, axis=1, keepdims=True) + c_norm2[None, :] - 2.0 * (fb @ centers.T)
+                labels[s:s + 4096] = np.argmin(d2, axis=1)
+            counts = np.bincount(labels, minlength=K_TARGET).astype(np.float32)
+            sums = np.zeros_like(centers, dtype=np.float64)
+            np.add.at(sums, labels, feat)
+            non_empty = counts > 0
+            centers[non_empty] = (sums[non_empty] / counts[non_empty, None]).astype(np.float32)
+
+        # Compact to non-empty unique centroids
+        used_c, inv_labels = np.unique(labels, return_inverse=True)
+        centers_u = centers[used_c]
+        color_idx = inv_labels.astype(np.uint16)
+
+        # Convert each quantized centroid to a 24-byte CoD2 DiskLightGridColor: u8 rgb[3][8] channel-major
+        # Corners 0..3 = lower hemisphere (-Z ground bounce), 4..7 = upper hemisphere (+Z sky/ceiling light)
+        corner_xy = np.array([
+            [-1.0, -1.0],
+            [ 1.0, -1.0],
+            [-1.0,  1.0],
+            [ 1.0,  1.0],
+        ], dtype=np.float32)  # (4, 2)
+
+        palette_blobs = []
+        for ci in range(centers_u.shape[0]):
+            c_bot = centers_u[ci, 0:3]
+            c_top = centers_u[ci, 3:6]
+            c_dir = centers_u[ci, 6:8] / 26.0
+            proj = corner_xy @ c_dir  # (4,) in approx [-1.2, +1.2]
+            # Warm directional shift on key side, subtle cool fill on shadow side
+            warm_tint = np.array([13.0, 10.5, 6.5], dtype=np.float32)
+            bot4 = np.clip(np.round(c_bot[None, :] + proj[:, None] * warm_tint[None, :] * 0.75), 38, 246).astype(np.uint8)
+            top4 = np.clip(np.round(c_top[None, :] + proj[:, None] * warm_tint[None, :] * 1.05), 42, 248).astype(np.uint8)
+            rgb8 = np.concatenate([bot4, top4], axis=0)  # (8, 3)
+            # Channel-major R[0..7], G[0..7], B[0..7] = 24 bytes
+            palette_blobs.append(rgb8[:, 0].tobytes() + rgb8[:, 1].tobytes() + rgb8[:, 2].tobytes())
+
+        lump_lg_colors = b"".join(palette_blobs)
+        n_lg_colors = len(palette_blobs)
+        assert 1 <= n_lg_colors < 65535, f"Invalid LightGrid color count: {n_lg_colors}"
 
         # Pack exact CoD2 IBSP v4 LightGrid coordinates (cod2-d3dbsp-format.md §9.2 & r_bsp_load_obj.cpp):
         gx = ((pts_i[:, 0] + 131072) >> 5).astype(np.uint32)

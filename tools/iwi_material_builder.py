@@ -23,6 +23,7 @@ FONT_SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
 # Surface flags (CoD2 Lump 0 / MaterialInfo — verified against CoD2 1.3 infoParms table)
 SURF_DEFAULT  = 0x00000000
+SURF_BARK     = 1  << 20  # 0x00100000
 SURF_BRICK    = 2  << 20  # 0x00200000
 SURF_CARPET   = 3  << 20  # 0x00300000
 SURF_CLOTH    = 4  << 20  # 0x00400000
@@ -93,6 +94,56 @@ def bake_relief(rgb: np.ndarray, height: np.ndarray, strength: float = 0.30, ao:
         shade = shade * ao.astype(np.float32)
     out = rgb.astype(np.float32) * shade[:, :, None]
     return Image.fromarray(np.clip(out, 0.0, 255.0).astype(np.uint8), "RGB")
+
+
+def generate_tangent_normal_map(
+    img: Image.Image,
+    out_size: tuple[int, int] = (256, 256),
+    amplitude: float = 0.45,
+) -> Image.Image:
+    """
+    Generates a dual-compatible CoD2 1.3 DX9 DXT5 tangent-space normal map from an albedo/height image:
+    encodes tangent-space normal (nx, ny, nz) as RGBA = (nx, ny, nz, nx), which works identically
+    for BOTH CoD DXT5nm (A=nx, G=ny) and standard RGB tangent-space decoders!
+    """
+    src = img.convert("RGB")
+    if src.size != out_size:
+        src = src.resize(out_size, Image.Resampling.LANCZOS)
+    arr = np.asarray(src, dtype=np.float32)
+    h_f = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]) / 255.0
+
+    def _sobel_p(f: np.ndarray, step: int) -> tuple[np.ndarray, np.ndarray]:
+        xm = np.roll(f, step, axis=1)
+        xp = np.roll(f, -step, axis=1)
+        ym = np.roll(f, step, axis=0)
+        yp = np.roll(f, -step, axis=0)
+        xpyp = np.roll(xp, -step, axis=0)
+        xpym = np.roll(xp, step, axis=0)
+        xmyp = np.roll(xm, -step, axis=0)
+        xmym = np.roll(xm, step, axis=0)
+        gx_s = (2.0 * (xp - xm) + (xpyp - xmyp) + (xpym - xmym)) / (8.0 * float(step))
+        gy_s = (2.0 * (yp - ym) + (xpyp - xpym) + (xmyp - xmym)) / (8.0 * float(step))
+        return gx_s, gy_s
+
+    gx1, gy1 = _sobel_p(h_f, 1)
+    gx2, gy2 = _sobel_p(h_f, 2)
+    gx = 0.65 * gx1 + 0.35 * gx2
+    gy = 0.65 * gy1 + 0.35 * gy2
+
+    scale = float(amplitude) * 7.5
+    nx = -gx * scale
+    ny = -gy * scale
+    nz = np.ones_like(h_f, dtype=np.float32)
+    inv_l = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz + 1e-8)
+    nx *= inv_l
+    ny *= inv_l
+    nz *= inv_l
+
+    r_u8 = np.clip(np.round((nx * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
+    g_u8 = np.clip(np.round((ny * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
+    b_u8 = np.clip(np.round((nz * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
+    rgba = np.stack([r_u8, g_u8, b_u8, r_u8], axis=-1)
+    return Image.fromarray(rgba, "RGBA")
 
 
 def make_seamless(img: Image.Image, blend_ratio: float = 0.14) -> Image.Image:
@@ -260,17 +311,29 @@ def _resize_rgba_alpha_weighted(
     return Image.fromarray(out, "RGBA")
 
 
-def write_iwi_v5(img: Image.Image, out_path: str, mipmapped: bool = True, clamp: bool = False):
-    """Writes an exact CoD2 IWi v5 (DXT5, format=13) binary file with alpha-weighted mipmaps and verifies decode via PIL."""
+def write_iwi_v5(
+    img: Image.Image,
+    out_path: str,
+    mipmapped: bool = True,
+    clamp: bool = False,
+    is_normal_map: bool = False,
+):
+    """Writes an exact CoD2 IWi v5 (DXT5, format=13) binary file with alpha-weighted or unit-normal mipmaps and verifies decode via PIL."""
+    rel_iwi = f"images/{os.path.basename(out_path)}"
+    assert len(rel_iwi.encode("ascii")) < 64, f"CoD2 1.3 IWi path >= 64 bytes: {rel_iwi}"
+
     img_rgba = img.convert("RGBA")
     w, h = img_rgba.size
     assert (w & (w - 1)) == 0 and (h & (h - 1)) == 0, f"Power of 2 required: {w}x{h}"
 
     arr0 = np.asarray(img_rgba, dtype=np.uint8)
-    has_alpha = bool(arr0[:, :, 3].min() < 255)
+    has_alpha = (not is_normal_map) and bool(arr0[:, :, 3].min() < 255)
     mist = np.array(HORIZON_MIST_RGB, dtype=np.float32)[None, None, :]
 
-    if has_alpha:
+    if is_normal_map:
+        cur_n = (arr0[:, :, :3].astype(np.float32) / 255.0) * 2.0 - 1.0
+        cur_n /= np.sqrt(np.sum(cur_n * cur_n, axis=2, keepdims=True) + 1e-8)
+    elif has_alpha:
         cur_f = arr0.astype(np.float32)
         cur_f[:, :, :3] = np.where((cur_f[:, :, 3:4] == 0.0), mist, cur_f[:, :, :3])
         img_rgba = Image.fromarray(np.clip(np.round(cur_f), 0, 255).astype(np.uint8), "RGBA")
@@ -294,7 +357,15 @@ def write_iwi_v5(img: Image.Image, out_path: str, mipmapped: bool = True, clamp:
                 break
             nw = max(1, cw // 2)
             nh = max(1, ch // 2)
-            if has_alpha:
+            if is_normal_map:
+                sx = cw // nw
+                sy = ch // nh
+                cur_n = cur_n.reshape(nh, sy, nw, sx, 3).mean(axis=(1, 3))
+                cur_n /= np.sqrt(np.sum(cur_n * cur_n, axis=2, keepdims=True) + 1e-8)
+                rgb_u8 = np.clip(np.round((cur_n * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
+                rgba_u8 = np.concatenate([rgb_u8, rgb_u8[:, :, 0:1]], axis=2)
+                cur = Image.fromarray(rgba_u8, "RGBA")
+            elif has_alpha:
                 # Premultiplied (alpha + 1e-3)-weighted 2x downsample preventing dark sky silhouette bleed
                 sx = cw // nw
                 sy = ch // nh
@@ -352,6 +423,7 @@ def write_cod2_material(
     tex_scale: tuple[int, int] = (512, 512),
     clamp: bool = False,
     cull_none: bool = False,
+    normal_image_name: str | None = None,
 ):
     """
     Writes an exact CoD2 1.3 binary material file matching retail converter.exe output:
@@ -359,6 +431,7 @@ def write_cod2_material(
     - 'world_blend':            phong_blend   (verified 1:1 against a_training_target, 178 B)
     - '2d':                     2d            (verified 1:1 against radar_mp_burgundy, 128 B)
     - samplerState:             0x30 (clamp U|V, default filter) when clamp=True else 0x00
+    - normal_image_name:        optional custom DXT5 normalMap image name (semantic=3); defaults to $identitynormalmap
     """
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, mat_name)
@@ -399,7 +472,13 @@ def write_cod2_material(
         img_b = image_name.encode("ascii") + b"\x00"
         cmap_b = b"colorMap\x00"
         nmap_b = b"normalMap\x00"
-        ident_b = b"$identitynormalmap\x00"
+        if normal_image_name:
+            assert len(f"images/{normal_image_name}.iwi".encode("ascii")) < 64, (
+                f"CoD2 1.3 normalMap path >= 64 bytes: images/{normal_image_name}.iwi"
+            )
+            ident_b = normal_image_name.encode("ascii") + b"\x00"
+        else:
+            ident_b = b"$identitynormalmap\x00"
 
         tex_ofs = 68
         tech_ofs = tex_ofs + 24  # 92 (2 * 12 bytes)
@@ -443,7 +522,7 @@ def write_cod2_material(
             tech_ofs, tex_ofs, tech_ofs,
         )
         tex_def0 = struct.pack("<iBBBBi", cmap_ofs, sampler_state, 2, 0, 0, img_ofs)
-        tex_def1 = struct.pack("<iBBBBi", nmap_ofs, 0x00, 3, 0, 0, ident_ofs)
+        tex_def1 = struct.pack("<iBBBBi", nmap_ofs, sampler_state if normal_image_name else 0x00, 3, 0, 0, ident_ofs)
         blob = hdr + tex_def0 + tex_def1 + techset + m_name_b + img_b + cmap_b + nmap_b + ident_b
 
     with open(out_path, "wb") as f:
@@ -2853,6 +2932,520 @@ def tex_church_carved_oak() -> Image.Image:
     return bake_relief(rgb, height * 3.0, strength=0.46, ao=ao)
 
 
+def tex_zsolnay_eosin() -> Image.Image:
+    """
+    Iridescent emerald-peacock-gold Zsolnay eosin glazed pyrogranite tile pattern (512x512):
+    4x4 embossed 128x128 Hungarian Secession / Neo-Renaissance ceramic stove & fireplace tiles
+    with bevelled glazed edges, sculpted tulip-and-peacock rosettes, metallic golden-emerald
+    eosin luster shifts, and crisp mortar crevice AO.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=311, octaves=(4, 8, 16, 32, 64), weights=(0.34, 0.28, 0.18, 0.12, 0.08))
+    n_glaze = _periodic_fbm(H, W, seed=312, octaves=(16, 32, 64, 128), weights=(0.30, 0.30, 0.22, 0.18))
+
+    cell = 128.0
+    lx = np.mod(xx, cell)
+    ly = np.mod(yy, cell)
+    cx = lx - 64.0
+    cy = ly - 64.0
+    ax = np.abs(cx)
+    ay = np.abs(cy)
+    rad = np.hypot(cx, cy)
+    ang = np.arctan2(cy, cx)
+
+    edge_d = np.minimum(np.minimum(lx, cell - lx), np.minimum(ly, cell - ly))
+    grout = np.clip((edge_d - 2.0) / 2.2, 0.0, 1.0)
+    bevel = np.clip((edge_d - 2.8) / 9.0, 0.0, 1.0)
+    inner_bead = np.exp(-((edge_d - 13.0) / 2.4) ** 2)
+
+    # Central 8-lobe Hungarian tulip/peacock eosin medallion
+    petal_r = 28.0 + 7.5 * np.cos(8.0 * ang) + 3.0 * np.cos(4.0 * ang)
+    petal_body = np.clip((petal_r - rad) / 4.2, 0.0, 1.0) * np.clip((rad - 9.0) / 3.0, 0.0, 1.0)
+    petal_rib = petal_body * (0.55 + 0.45 * np.cos(8.0 * ang))
+    eye_ring = np.exp(-((rad - 13.5) / 2.3) ** 2)
+    eye_boss = np.sqrt(np.maximum(0.0, 1.0 - np.minimum(1.0, rad / 10.0) ** 2))
+    outer_ring = np.exp(-((rad - 39.5) / 2.5) ** 2)
+
+    # Corner embossed Secession leaf fans
+    d_cor = np.hypot(ax - 44.0, ay - 44.0)
+    cor_leaf = np.clip((11.5 - d_cor) / 3.0, 0.0, 1.0) * (edge_d > 14.0).astype(np.float32)
+
+    ornament = np.maximum.reduce([
+        inner_bead * 0.78,
+        outer_ring * 0.85,
+        petal_rib * 0.92,
+        eye_ring * 0.90,
+        eye_boss * 1.05,
+        cor_leaf * 0.82,
+    ])
+    height = grout * (0.30 + 0.36 * bevel + 0.44 * ornament + 0.06 * n_glaze)
+
+    # Iridescent Zsolnay eosin glaze: deep peacock-teal -> lush emerald -> metallic gold-bronze crests
+    irid_phase = 0.5 + 0.5 * np.sin(3.4 * n1 + 0.06 * (cx + cy) + 2.4 * ornament)
+    peacock = np.array([ 18.0,  94.0, 108.0], dtype=np.float32)[None, None, :]
+    emerald = np.array([ 32.0, 146.0, 104.0], dtype=np.float32)[None, None, :]
+    eosin_gold = np.array([204.0, 174.0,  68.0], dtype=np.float32)[None, None, :]
+
+    rgb = peacock * (1.0 - irid_phase[:, :, None]) + emerald * irid_phase[:, :, None]
+    w_gold = np.clip((ornament - 0.38) / 0.58, 0.0, 1.0) ** 1.15
+    rgb = rgb * (1.0 - 0.78 * w_gold[:, :, None]) + eosin_gold * (0.78 * w_gold[:, :, None])
+    # Glossy metallic glaze micro-shimmer
+    sheen = np.clip(n_glaze - 0.58, 0.0, 0.42) * 58.0
+    rgb[:, :, 0] += sheen * 1.15 + 10.0 * (n1 - 0.5)
+    rgb[:, :, 1] += sheen * 1.10 + 12.0 * (n1 - 0.5)
+    rgb[:, :, 2] += sheen * 0.75 +  8.0 * (n1 - 0.5)
+
+    grout_rgb = np.array([72.0, 68.0, 58.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * grout[:, :, None] + grout_rgb * (1.0 - grout[:, :, None])
+    ao = 0.50 + 0.50 * (grout * (0.76 + 0.24 * bevel))
+    return bake_relief(rgb, height * 2.9, strength=0.44, ao=ao)
+
+
+def tex_foliage_ivy() -> Image.Image:
+    """
+    Lush multi-layered dark-emerald/forest-green climbing ivy & chestnut foliage (512x512, seamless):
+    3 overlapping depth strata of periodic 3-lobed ivy leaves with bright midrib/lateral veins,
+    sunlit upper-canopy leaves over deeply shadowed dark-forest understory crevices.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n_bg = _periodic_fbm(H, W, seed=321, octaves=(8, 16, 32, 64), weights=(0.35, 0.30, 0.20, 0.15))
+
+    # Deep shadowed foliage understory background
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 16.0 + 10.0 * n_bg
+    rgb[:, :, 1] = 34.0 + 18.0 * n_bg
+    rgb[:, :, 2] = 16.0 +  8.0 * n_bg
+    height = 0.08 + 0.08 * n_bg
+    ao = np.full((H, W), 0.44, dtype=np.float32)
+
+    rng = np.random.default_rng(322)
+    # 3 overlapping strata: deep dark ivy -> mid emerald ivy -> sunlit foreground leaves
+    layers = [
+        (56, 32.0, 44.0, 0.34, 0.62, (28.0,  64.0, 28.0)),
+        (52, 26.0, 38.0, 0.62, 0.80, (42.0,  94.0, 38.0)),
+        (44, 22.0, 33.0, 0.88, 0.96, (62.0, 126.0, 48.0)),
+    ]
+    for count, r_min, r_max, h_base, ao_val, base_c in layers:
+        for _ in range(count):
+            cx = float(rng.uniform(0.0, W))
+            cy = float(rng.uniform(0.0, H))
+            rad = float(rng.uniform(r_min, r_max))
+            theta = float(rng.uniform(0.0, 2.0 * np.pi))
+            ct, st = np.cos(theta), np.sin(theta)
+            tint = float(rng.uniform(0.84, 1.16))
+
+            # Toroidal periodic signed delta in [-W/2..W/2]
+            dx = ((xx - cx + W * 0.5) % W) - W * 0.5
+            dy = ((yy - cy + H * 0.5) % H) - H * 0.5
+            # Quick bounding check using slice box on wrapped arrays via distance mask
+            lx = (dx * ct + dy * st) / rad
+            ly = (-dx * st + dy * ct) / rad
+            r2 = lx * lx + ly * ly
+            near = r2 < 1.35
+            if not np.any(near):
+                continue
+
+            lx_n = lx[near]
+            ly_n = ly[near]
+            # 3-lobed ivy leaf silhouette in normalized [-1..1] local coords
+            a_l = np.arctan2(ly_n, lx_n)
+            r_l = np.sqrt(lx_n * lx_n + ly_n * ly_n + 1e-6)
+            lobe_r = 0.72 + 0.24 * np.cos(3.0 * a_l) + 0.10 * np.cos(5.0 * a_l) - 0.14 * np.exp(-((a_l - np.pi) ** 2) * 3.0)
+            # Soft drop shadow right around each leaf onto the layer below
+            sh_mask = np.clip((lobe_r + 0.18 - r_l) / 0.18, 0.0, 1.0)
+            leaf_m = np.clip((lobe_r - r_l) / 0.08, 0.0, 1.0)
+            if not np.any(leaf_m > 0.01):
+                continue
+
+            # Midrib + diagonal lateral veins
+            midrib = np.exp(-((ly_n) / 0.06) ** 2) * np.clip(1.0 - np.abs(lx_n - 0.15) / 0.78, 0.0, 1.0)
+            lat_v = np.exp(-((np.abs(ly_n) - 0.52 * np.maximum(0.0, lx_n + 0.35)) / 0.055) ** 2) * (r_l < lobe_r * 0.82)
+            vein = np.clip(midrib + 0.65 * lat_v, 0.0, 1.0)
+
+            dome = np.clip(1.0 - (r_l / np.maximum(lobe_r, 0.2)) ** 2, 0.0, 1.0)
+            h_leaf = h_base + 0.18 * dome + 0.06 * vein
+
+            lr = (base_c[0] * tint + 24.0 * vein + 14.0 * dome)
+            lg = (base_c[1] * tint + 32.0 * vein + 18.0 * dome)
+            lb = (base_c[2] * tint + 12.0 * vein +  8.0 * dome)
+
+            # Darken under-layer slightly for contact shadow, then paint leaf on top
+            ao_cur = ao[near] * (1.0 - 0.32 * sh_mask * (1.0 - leaf_m))
+            ao[near] = ao_cur * (1.0 - leaf_m) + (ao_val * (0.86 + 0.14 * dome)) * leaf_m
+            height[near] = height[near] * (1.0 - leaf_m) + h_leaf * leaf_m
+            rgb[near, 0] = rgb[near, 0] * (1.0 - leaf_m) + lr * leaf_m
+            rgb[near, 1] = rgb[near, 1] * (1.0 - leaf_m) + lg * leaf_m
+            rgb[near, 2] = rgb[near, 2] * (1.0 - leaf_m) + lb * leaf_m
+
+    return bake_relief(rgb, height * 2.8, strength=0.42, ao=np.clip(ao, 0.36, 1.0))
+
+
+def tex_foliage_bark() -> Image.Image:
+    """
+    Deeply fissured weathered chestnut/linden tree bark (512x512, seamless):
+    Domain-warped vertical ridged bark plates separated by deep shadowed fissures,
+    subtle horizontal lenticels, weathered grey-brown wood fiber & olive-moss accents.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+
+    wx = _periodic_fbm_aniso(H, W, seed=331, specs=((8, 4, 0.45), (16, 8, 0.35), (32, 16, 0.20))) - 0.5
+    wy = _periodic_fbm_aniso(H, W, seed=332, specs=((8, 4, 0.45), (16, 8, 0.35), (32, 16, 0.20))) - 0.5
+
+    f_ridge = _periodic_fbm_aniso(H, W, seed=333, specs=((14, 3, 0.42), (28, 6, 0.34), (56, 12, 0.24)), ridged=True)
+    f_fine  = _periodic_fbm_aniso(H, W, seed=334, specs=((64, 14, 0.45), (128, 28, 0.35), (192, 48, 0.20)))
+    f_moss  = _periodic_fbm(H, W, seed=335, octaves=(6, 12, 24, 48), weights=(0.35, 0.30, 0.20, 0.15))
+
+    ridge_w = _sample_periodic_bilinear(f_ridge, yy + 32.0 * wy, xx + 24.0 * wx)
+    # Carve deep vertical fissures where ridge_w dips low, broad plates on ridges
+    plate = np.clip((ridge_w - 0.26) / 0.56, 0.0, 1.0) ** 0.82
+    # Subtle horizontal bark cracks / lenticels across raised plates
+    crack_h = np.exp(-((np.mod(yy + 18.0 * wy, 48.0) - 24.0) / 2.2) ** 2) * (f_fine < 0.48)
+    height = np.clip(plate * (0.78 + 0.22 * f_fine) - 0.18 * crack_h * plate, 0.0, 1.0)
+
+    # Weathered Buda chestnut/linden bark palette
+    fissure_rgb = np.array([ 38.0,  30.0,  24.0], dtype=np.float32)[None, None, :]
+    plate_rgb   = np.array([104.0,  86.0,  68.0], dtype=np.float32)[None, None, :]
+    hi_rgb      = np.array([134.0, 118.0,  98.0], dtype=np.float32)[None, None, :]
+
+    rgb = fissure_rgb * (1.0 - plate[:, :, None]) + plate_rgb * plate[:, :, None]
+    w_hi = np.clip((height - 0.62) / 0.38, 0.0, 1.0)[:, :, None]
+    rgb = rgb * (1.0 - 0.45 * w_hi) + hi_rgb * (0.45 * w_hi)
+    rgb += (f_fine[:, :, None] - 0.5) * 18.0
+
+    # Subtle Castle Hill mossy lichen flecks in sheltered upper crevices
+    moss_m = np.clip((f_moss - 0.62) / 0.24, 0.0, 1.0) * (1.0 - 0.45 * plate)
+    moss_col = np.array([64.0, 86.0, 48.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * (1.0 - 0.48 * moss_m[:, :, None]) + moss_col * (0.48 * moss_m[:, :, None])
+
+    ao = np.clip(0.40 + 0.60 * plate - 0.14 * crack_h, 0.35, 1.0)
+    return bake_relief(rgb, height * 3.4, strength=0.46, ao=ao)
+
+
+def tex_geranium_box() -> Image.Image:
+    """
+    Vibrant scarlet-crimson Hungarian window-box geranium flower clusters nestled in dark-emerald leaves (512x512, seamless):
+    Authentic Castle District Baroque balcony/window-box floral foliage with lush scalloped leaves,
+    multi-petal scarlet/vermilion flower umbels, deep shadowed leaf crevices, and crisp Sobel+AO relief.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=341, octaves=(8, 16, 32, 64), weights=(0.35, 0.30, 0.20, 0.15))
+
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 18.0 + 10.0 * n1
+    rgb[:, :, 1] = 36.0 + 16.0 * n1
+    rgb[:, :, 2] = 16.0 +  8.0 * n1
+    height = 0.08 + 0.08 * n1
+    ao = np.full((H, W), 0.44, dtype=np.float32)
+
+    rng = np.random.default_rng(342)
+    # 1. Lush bed of rounded scalloped geranium leaves
+    for _ in range(95):
+        cx = float(rng.uniform(0.0, W))
+        cy = float(rng.uniform(0.0, H))
+        rad = float(rng.uniform(22.0, 38.0))
+        phase = float(rng.uniform(0.0, 2.0 * np.pi))
+        tint = float(rng.uniform(0.82, 1.18))
+        dx = ((xx - cx + W * 0.5) % W) - W * 0.5
+        dy = ((yy - cy + H * 0.5) % H) - H * 0.5
+        r = np.hypot(dx, dy) / rad
+        near = r < 1.25
+        if not np.any(near):
+            continue
+        ang = np.arctan2(dy[near], dx[near]) + phase
+        rn = r[near]
+        edge = 0.86 + 0.12 * np.cos(7.0 * ang)
+        lm = np.clip((edge - rn) / 0.09, 0.0, 1.0)
+        if not np.any(lm > 0.01):
+            continue
+        dome = np.clip(1.0 - (rn / edge) ** 2, 0.0, 1.0)
+        zone_ring = np.exp(-((rn - 0.52) / 0.14) ** 2) * 0.18
+        rgb[near, 0] = rgb[near, 0] * (1.0 - lm) + (34.0 * tint - 8.0 * zone_ring + 14.0 * dome) * lm
+        rgb[near, 1] = rgb[near, 1] * (1.0 - lm) + (86.0 * tint - 16.0 * zone_ring + 22.0 * dome) * lm
+        rgb[near, 2] = rgb[near, 2] * (1.0 - lm) + (32.0 * tint + 8.0 * dome) * lm
+        height[near] = height[near] * (1.0 - lm) + (0.36 + 0.24 * dome) * lm
+        ao[near] = ao[near] * (1.0 - lm) + (0.72 + 0.18 * dome) * lm
+
+    # 2. Vibrant scarlet-crimson geranium flower umbel clusters (each cluster = 7..10 florets)
+    for _ in range(34):
+        ux = float(rng.uniform(0.0, W))
+        uy = float(rng.uniform(0.0, H))
+        n_florets = int(rng.integers(7, 11))
+        for _ in range(n_florets):
+            fx = (ux + float(rng.normal(0.0, 16.0))) % W
+            fy = (uy + float(rng.normal(0.0, 16.0))) % H
+            frad = float(rng.uniform(9.5, 16.5))
+            rot = float(rng.uniform(0.0, 2.0 * np.pi))
+            bright = float(rng.uniform(0.86, 1.15))
+            dx = ((xx - fx + W * 0.5) % W) - W * 0.5
+            dy = ((yy - fy + H * 0.5) % H) - H * 0.5
+            r = np.hypot(dx, dy) / frad
+            near = r < 1.30
+            if not np.any(near):
+                continue
+            ang = np.arctan2(dy[near], dx[near]) + rot
+            rn = r[near]
+            # 5-petal geranium floret silhouette
+            petal_r = 0.78 + 0.22 * np.cos(5.0 * ang)
+            sh = np.clip((petal_r + 0.20 - rn) / 0.20, 0.0, 1.0)
+            fm = np.clip((petal_r - rn) / 0.10, 0.0, 1.0)
+            if not np.any(fm > 0.01):
+                continue
+            cup = np.clip(1.0 - (rn / petal_r) ** 1.6, 0.0, 1.0)
+            center_dark = np.exp(-(rn / 0.24) ** 2)
+            # Rich scarlet-crimson petals with warm vermilion rims & deep carmine heart
+            pr = (218.0 * bright + 24.0 * (1.0 - cup) - 72.0 * center_dark)
+            pg = ( 30.0 * bright + 28.0 * (1.0 - cup) - 18.0 * center_dark)
+            pb = ( 36.0 * bright + 14.0 * (1.0 - cup) - 16.0 * center_dark)
+            ao[near] = ao[near] * (1.0 - 0.28 * sh * (1.0 - fm))
+            ao[near] = ao[near] * (1.0 - fm) + (0.86 + 0.14 * (1.0 - center_dark)) * fm
+            height[near] = height[near] * (1.0 - fm) + (0.76 + 0.24 * (1.0 - 0.5 * center_dark) * (0.6 + 0.4 * cup)) * fm
+            rgb[near, 0] = rgb[near, 0] * (1.0 - fm) + pr * fm
+            rgb[near, 1] = rgb[near, 1] * (1.0 - fm) + pg * fm
+            rgb[near, 2] = rgb[near, 2] * (1.0 - fm) + pb * fm
+
+    return bake_relief(rgb, height * 2.8, strength=0.40, ao=np.clip(ao, 0.36, 1.0))
+
+
+def tex_shelter_sign() -> Image.Image:
+    """
+    1943 weathered Budapest Sóskút limestone air-raid shelter plaque (512x512, clamped):
+    Chiseled stone tablet with beveled recessed frame, weathered patina, corner iron bolts,
+    and authentic dark-charcoal stenciled Hungarian lettering 'ÓVÓHELY / LÉGOLTALOM →'.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=351, octaves=(4, 8, 16, 32, 64), weights=(0.35, 0.28, 0.18, 0.12, 0.07))
+    n2 = _periodic_fbm(H, W, seed=352, octaves=(32, 64, 128), weights=(0.40, 0.35, 0.25))
+
+    # Warm weathered limestone stone base
+    edge = np.minimum(np.minimum(xx, W - 1.0 - xx), np.minimum(yy, H - 1.0 - yy))
+    bevel = np.clip((edge - 10.0) / 16.0, 0.0, 1.0)
+    groove = np.exp(-((edge - 34.0) / 3.5) ** 2)
+    height = 0.28 + 0.56 * bevel - 0.26 * groove + 0.10 * n1 + 0.06 * n2
+
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 204.0 + 22.0 * (n1 - 0.5) + 12.0 * (n2 - 0.5) - 18.0 * groove
+    rgb[:, :, 1] = 194.0 + 20.0 * (n1 - 0.5) + 11.0 * (n2 - 0.5) - 18.0 * groove
+    rgb[:, :, 2] = 172.0 + 18.0 * (n1 - 0.5) + 10.0 * (n2 - 0.5) - 16.0 * groove
+    # Subtle rain-drip grime near top and bottom
+    grime = 0.88 + 0.12 * np.clip(edge / 42.0, 0.0, 1.0)
+    rgb *= grime[:, :, None]
+
+    base_img = bake_relief(rgb, height * 2.6, strength=0.38, ao=0.72 + 0.28 * bevel * (1.0 - 0.35 * groove))
+
+    # Draw authentic 1943 Hungarian stenciled civil-defense typography on an overlay mask
+    mask_im = Image.new("L", (W, H), 0)
+    md = ImageDraw.Draw(mask_im)
+    f_big = ImageFont.truetype(FONT_SANS_B, 72)
+    f_sub = ImageFont.truetype(FONT_SANS_B, 42)
+    f_sm  = ImageFont.truetype(FONT_SERIF_B, 20)
+
+    # Outer stencil frame lines
+    md.rectangle([52, 52, W - 52, H - 52], outline=235, width=6)
+    md.rectangle([66, 66, W - 66, 130], fill=220)
+    md.text((256, 196), "ÓVÓHELY", font=f_big, fill=248, anchor="mm")
+    md.line([(82, 244), (430, 244)], fill=230, width=5)
+    md.text((256, 290), "LÉGOLTALOM", font=f_sub, fill=242, anchor="mm")
+    # Bold right-pointing shelter arrow "→"
+    md.polygon([(126, 354), (318, 354), (318, 330), (392, 372), (318, 414), (318, 390), (126, 390)], fill=248)
+
+    # Weather the stencil paint slightly with stone pitting so limestone shows through
+    st_m = (np.asarray(mask_im, dtype=np.float32) / 255.0) * np.clip(0.76 + 0.42 * n2, 0.55, 1.0)
+    out = np.asarray(base_img, dtype=np.float32)
+    ink = np.array([28.0, 30.0, 34.0], dtype=np.float32)[None, None, :]
+    out = out * (1.0 - 0.90 * st_m[:, :, None]) + ink * (0.90 * st_m[:, :, None])
+
+    img_out = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(img_out)
+    # Inverted cream stencil header inside dark bar + footer + rusted iron mounting bolts
+    d.text((256, 98), "BUDAPEST · I. KERÜLET · 1943", font=f_sm, fill=(230, 220, 196), anchor="mm")
+    d.text((256, 438), "VÁRBARLANG KAZAMATA", font=f_sm, fill=(44, 42, 38), anchor="mm")
+    for bx, by in ((32, 32), (W - 32, 32), (32, H - 32), (W - 32, H - 32)):
+        d.ellipse([bx - 10, by - 10, bx + 10, by + 10], fill=(56, 48, 42), outline=(126, 86, 54), width=3)
+    return img_out
+
+
+def tex_ruszwurm_sign() -> Image.Image:
+    """
+    1943 vintage Budapest dark-burgundy & gold-leaf vitrified enamel sign (512x512, clamped):
+    Iconic Castle District Biedermeier/Art-Deco confectioner sign 'RUSZWURM CUKRÁSZDA'
+    with gilded filigree borders, corner flourishes, brass rivets & subtle aged enamel sheen.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=361, octaves=(4, 8, 16, 32), weights=(0.40, 0.30, 0.18, 0.12))
+
+    # Deep vitrified burgundy enamel with subtle diagonal convex enamel sheen
+    sheen = np.exp(-(((xx + 0.75 * yy - 390.0) / 145.0) ** 2))
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 84.0 + 26.0 * sheen + 10.0 * (n1 - 0.5)
+    rgb[:, :, 1] = 18.0 + 10.0 * sheen +  5.0 * (n1 - 0.5)
+    rgb[:, :, 2] = 24.0 + 10.0 * sheen +  5.0 * (n1 - 0.5)
+
+    edge = np.minimum(np.minimum(xx, W - 1.0 - xx), np.minimum(yy, H - 1.0 - yy))
+    bevel = np.clip((edge - 6.0) / 14.0, 0.0, 1.0)
+    rgb *= (0.72 + 0.28 * bevel)[:, :, None]
+
+    img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(img)
+
+    gold_hi = (238, 198, 96)
+    gold_md = (198, 156, 62)
+    cream   = (246, 236, 206)
+
+    # Double ornamental gold enamel frame + Biedermeier corner medallions
+    d.rounded_rectangle([16, 16, W - 17, H - 17], radius=22, outline=gold_md, width=6)
+    d.rounded_rectangle([30, 30, W - 31, H - 31], radius=16, outline=gold_hi, width=3)
+    for cx, cy in ((50, 50), (W - 50, 50), (50, H - 50), (W - 50, H - 50)):
+        d.ellipse([cx - 12, cy - 12, cx + 12, cy + 12], outline=gold_hi, width=3)
+        d.ellipse([cx - 5, cy - 5, cx + 5, cy + 5], fill=(64, 52, 34), outline=gold_hi, width=2)
+
+    f_title = ImageFont.truetype(FONT_SERIF_B, 64)
+    f_sub   = ImageFont.truetype(FONT_SERIF_B, 42)
+    f_yr    = ImageFont.truetype(FONT_SERIF_B, 22)
+    f_sm    = ImageFont.truetype(FONT_SERIF, 18)
+
+    # Vintage crown / pastry crest at top
+    d.polygon([(224, 114), (234, 82), (248, 102), (256, 76), (264, 102), (278, 82), (288, 114)], fill=gold_hi, outline=gold_md, width=2)
+    d.rectangle([222, 114, 290, 122], fill=gold_md)
+
+    d.text((256, 196), "RUSZWURM", font=f_title, fill=gold_hi, anchor="mm")
+    d.line([(68, 240), (444, 240)], fill=gold_md, width=3)
+    d.ellipse([248, 232, 264, 248], fill=gold_hi)
+    d.text((256, 294), "CUKRÁSZDA", font=f_sub, fill=cream, anchor="mm")
+    d.text((256, 356), "· ALAPÍTVA 1827 ·", font=f_yr, fill=gold_hi, anchor="mm")
+    d.text((256, 404), "BUDAVÁR · SZENTHÁROMSÁG U. 7.", font=f_sm, fill=cream, anchor="mm")
+    d.text((256, 438), "KÁVÉ · SÜTEMÉNY · FAGYLALT", font=f_sm, fill=gold_md, anchor="mm")
+
+    arr = np.asarray(img, dtype=np.float32)
+    lum = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]) / 255.0
+    h_field = 0.55 * bevel + 0.35 * lum + 0.10 * n1
+    return bake_relief(arr, h_field * 2.0, strength=0.26, ao=0.80 + 0.20 * bevel)
+
+
+def tex_litfas_poster() -> Image.Image:
+    """
+    1943 Budapest cylindrical advertising pillar (Litfaßsäule / hirdetőoszlop) collage (512x512, seamless X wrap):
+    4 side-by-side vintage Hungarian posters (M. Kir. Operaház, Uránia Cinema, Stühmer Chocolate,
+    Tungsram & Műcsarnok Exhibition) between cast-iron pillar trim bands with pasted-paper weathering.
+    """
+    W, H = 512, 512
+    img = Image.new("RGB", (W, H), (44, 52, 46))
+    d = ImageDraw.Draw(img)
+
+    # Top & bottom dark-green Budapest cast-iron pillar collar bands
+    d.rectangle([0, 0, W - 1, 26], fill=(38, 52, 44))
+    d.rectangle([0, 26, W - 1, 32], fill=(166, 138, 72))
+    d.rectangle([0, H - 32, W - 1, H - 26], fill=(166, 138, 72))
+    d.rectangle([0, H - 26, W - 1, H - 1], fill=(38, 52, 44))
+
+    f_h = ImageFont.truetype(FONT_SANS_B, 19)
+    f_b = ImageFont.truetype(FONT_SERIF_B, 22)
+    f_s = ImageFont.truetype(FONT_SANS_B, 13)
+    f_t = ImageFont.truetype(FONT_SERIF, 12)
+
+    # Panel 0 [0..128]: M. KIR. OPERAHÁZ (Bánk Bán)
+    d.rectangle([2, 38, 125, 474], fill=(236, 226, 196), outline=(36, 44, 38), width=3)
+    d.rectangle([8, 44, 119, 108], fill=(34, 62, 50))
+    d.text((64, 66), "OPERAHÁZ", font=f_h, fill=(244, 218, 138), anchor="mm")
+    d.text((64, 92), "1943. ÉVAD", font=f_s, fill=(232, 228, 210), anchor="mm")
+    d.text((64, 152), "ERKEL", font=f_s, fill=(148, 32, 28), anchor="mm")
+    d.text((64, 184), "BÁNK", font=f_b, fill=(26, 24, 22), anchor="mm")
+    d.text((64, 212), "BÁN", font=f_b, fill=(26, 24, 22), anchor="mm")
+    d.arc([36, 246, 92, 318], 0, 180, fill=(162, 118, 42), width=4)
+    for lx in (54, 64, 74):
+        d.line([(lx, 256), (lx, 314)], fill=(162, 118, 42), width=2)
+    d.rectangle([32, 314, 96, 324], fill=(42, 36, 30))
+    d.text((64, 370), "NEMZETI OPERA", font=f_s, fill=(148, 32, 28), anchor="mm")
+    d.text((64, 412), "ESTE 7 ÓRA", font=f_s, fill=(36, 32, 28), anchor="mm")
+    d.text((64, 448), "ANDRÁSSY ÚT", font=f_t, fill=(76, 68, 58), anchor="mm")
+
+    # Panel 1 [128..256]: URÁNIA MOZGÓ (1943 Budapest Cinema)
+    d.rectangle([130, 38, 253, 474], fill=(24, 42, 78), outline=(232, 184, 68), width=3)
+    d.polygon([(140, 260), (244, 128), (244, 210), (140, 300)], fill=(236, 198, 92))
+    d.ellipse([162, 174, 222, 234], fill=(182, 42, 34), outline=(248, 236, 198), width=3)
+    d.text((192, 68), "URÁNIA", font=f_b, fill=(248, 212, 86), anchor="mm")
+    d.text((192, 98), "FILMSZÍNHÁZ", font=f_s, fill=(242, 244, 248), anchor="mm")
+    d.rectangle([138, 316, 246, 382], fill=(176, 38, 30))
+    d.text((192, 338), "BUDAPESTI", font=f_s, fill=(252, 244, 220), anchor="mm")
+    d.text((192, 362), "BEMUTATÓ", font=f_h, fill=(248, 214, 94), anchor="mm")
+    d.text((192, 420), "RÁKÓCZI ÚT 21.", font=f_t, fill=(224, 230, 240), anchor="mm")
+    d.text((192, 448), "1943 · MOZGÓ", font=f_t, fill=(236, 198, 108), anchor="mm")
+
+    # Panel 2 [256..384]: STÜHMER CSOKOLÁDÉ
+    d.rectangle([258, 38, 381, 474], fill=(104, 26, 28), outline=(232, 192, 108), width=3)
+    d.text((320, 74), "STÜHMER", font=f_b, fill=(246, 214, 126), anchor="mm")
+    d.text((320, 104), "CSOKOLÁDÉ", font=f_s, fill=(248, 238, 216), anchor="mm")
+    d.polygon([(288, 224), (352, 224), (340, 278), (300, 278)], fill=(228, 184, 82), outline=(252, 238, 192), width=2)
+    d.ellipse([282, 278, 358, 290], fill=(208, 162, 68))
+    d.text((320, 344), "ALAPÍTVA 1868", font=f_t, fill=(242, 218, 168), anchor="mm")
+    d.text((320, 384), "BUDAPEST", font=f_h, fill=(246, 214, 126), anchor="mm")
+    d.text((320, 446), "SZENTKIRÁLYI U.", font=f_t, fill=(232, 212, 184), anchor="mm")
+
+    # Panel 3 [384..512]: TUNGSRAM & MŰCSARNOK
+    d.rectangle([386, 38, 509, 474], fill=(226, 182, 66), outline=(34, 32, 30), width=3)
+    d.rectangle([392, 44, 503, 114], fill=(32, 48, 84))
+    d.text((448, 68), "TUNGSRAM", font=f_h, fill=(248, 208, 76), anchor="mm")
+    d.text((448, 96), "KRYPTON", font=f_s, fill=(242, 244, 248), anchor="mm")
+    d.ellipse([416, 142, 480, 206], fill=(252, 240, 178), outline=(32, 48, 84), width=4)
+    d.rectangle([436, 206, 460, 226], fill=(78, 80, 86))
+    d.rectangle([394, 260, 502, 342], fill=(178, 44, 30))
+    d.text((448, 286), "MŰCSARNOK", font=f_s, fill=(252, 244, 224), anchor="mm")
+    d.text((448, 314), "KIÁLLÍTÁS", font=f_h, fill=(248, 218, 116), anchor="mm")
+    d.text((448, 392), "MAGYAR IPAR", font=f_s, fill=(32, 30, 28), anchor="mm")
+    d.text((448, 446), "ÚJPEST · 1943", font=f_t, fill=(56, 48, 38), anchor="mm")
+
+    # Add seamless periodic wheatpaste paper creases & subtle vintage grain (no vignette edges so X wraps cleanly!)
+    n_p = _periodic_fbm(H, W, seed=371, octaves=(8, 16, 32, 64), weights=(0.35, 0.30, 0.20, 0.15))
+    arr = np.asarray(img, dtype=np.float32) + 14.0 * (n_p[:, :, None] - 0.5)
+    # Subtle vertical paper-seam lines at each 128px poster join
+    xx = np.arange(W, dtype=np.float32)[None, :]
+    seam_d = np.minimum(np.mod(xx, 128.0), 128.0 - np.mod(xx, 128.0))
+    seam_ao = 0.84 + 0.16 * np.clip(seam_d / 3.5, 0.0, 1.0)
+    h_field = 0.72 + 0.18 * n_p - 0.16 * (1.0 - seam_ao)
+    return bake_relief(arr, h_field * 2.0, strength=0.24, ao=np.broadcast_to(seam_ao, (H, W)))
+
+
+def tex_awning_stripe() -> Image.Image:
+    """
+    Classic vintage Budapest café awning heavy striped canvas (512x512, seamless):
+    Alternating deep burgundy-wine & warm sun-bleached cream stripes with fine woven cloth grain,
+    stitched stripe seams, and soft scalloped fabric folds.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=381, octaves=(4, 8, 16, 32), weights=(0.40, 0.30, 0.18, 0.12))
+
+    # 8 vertical stripes across 512px (64px each: 4 burgundy + 4 cream)
+    stripe_idx = np.floor(xx / 64.0).astype(np.int32)
+    is_burg = (stripe_idx % 2) == 0
+    sx = np.mod(xx, 64.0)
+    seam_d = np.minimum(sx, 64.0 - sx)
+    stitch = np.exp(-((seam_d - 2.5) / 1.4) ** 2)
+
+    # Woven heavy awning canvas micro-texture + soft vertical fabric sag folds
+    weave = 0.5 * (np.sin(xx * np.pi / 2.0) * np.sin(yy * np.pi / 2.0))
+    fold = 0.5 + 0.5 * np.sin(xx * 2.0 * np.pi / 128.0 + 0.35 * np.sin(yy * 2.0 * np.pi / 256.0))
+    sag = 0.5 + 0.5 * np.cos(yy * 2.0 * np.pi / 256.0)
+
+    burg_rgb = np.array([134.0, 28.0, 34.0], dtype=np.float32)[None, None, :]
+    cream_rgb = np.array([232.0, 220.0, 192.0], dtype=np.float32)[None, None, :]
+    rgb = np.where(is_burg[:, :, None], burg_rgb, cream_rgb)
+
+    # Subtle fabric grain & weathered sunlight modulation
+    rgb += 12.0 * (n1[:, :, None] - 0.5) + 6.0 * weave[:, :, None]
+    # Darken slightly along stitched stripe join
+    rgb *= (1.0 - 0.12 * stitch[:, :, None])
+
+    height = 0.45 * fold + 0.25 * sag + 0.15 * n1 + 0.10 * weave - 0.12 * stitch
+    ao = 0.84 + 0.16 * (0.65 * fold + 0.35 * sag) * (1.0 - 0.22 * stitch)
+    return bake_relief(rgb, height * 2.2, strength=0.34, ao=ao)
+
+
 def main():
     img_out = os.path.join(BUILD_ROOT, "images")
     mat_out = os.path.join(BUILD_ROOT, "materials")
@@ -2860,7 +3453,29 @@ def main():
     os.makedirs(mat_out, exist_ok=True)
     os.makedirs(WEB_TEX_DIR, exist_ok=True)
 
+    # 16 Hero Materials receiving dual-compatible CoD2 1.3 DX9 DXT5 normal maps (RGBA=(nx,ny,nz,nx), semantic=3):
+    # Cobblestone & Danube Water get 512x512; architectural & interior heroes get 256x256.
+    HERO_NORMAL_MAPS: dict[str, tuple[tuple[int, int], float]] = {
+        "budavar_buda_cobble":       ((512, 512), 0.48),
+        "budavar_danube_water":      ((512, 512), 0.42),
+        "budavar_soskut_stone":      ((256, 256), 0.46),
+        "budavar_palota_ashlar":     ((256, 256), 0.46),
+        "budavar_zsolnay_tiles":     ((256, 256), 0.45),
+        "budavar_church_gold":       ((256, 256), 0.46),
+        "budavar_church_marble":     ((256, 256), 0.40),
+        "budavar_church_carved_oak": ((256, 256), 0.48),
+        "budavar_matyas_fresco":     ((256, 256), 0.38),
+        "budavar_cliff_rock":        ((256, 256), 0.48),
+        "budavar_castle_brick":      ((256, 256), 0.46),
+        "budavar_st_stephen_panel":  ((256, 256), 0.45),
+        "budavar_dark_oak":          ((256, 256), 0.45),
+        "budavar_bronze_patina":     ((256, 256), 0.42),
+        "budavar_baroque_ochre":     ((256, 256), 0.40),
+        "budavar_baroque_cream":     ((256, 256), 0.40),
+    }
+
     manifest = []
+    normal_manifest = []
 
     def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale, cull_none=False, seam_blend=False):
         keep_alpha = (mat_kind == "world_blend")
@@ -2873,10 +3488,22 @@ def main():
             resized = make_seamless(resized)
         iwi_path = os.path.join(img_out, f"{mat_name}.iwi")
         iwi_bytes = write_iwi_v5(resized, iwi_path, mipmapped=mipmapped, clamp=clamp)
+
+        nmap_name = None
+        nmap_kb = 0
+        if mat_name in HERO_NORMAL_MAPS and mat_kind == "world_opaque":
+            n_sz, n_amp = HERO_NORMAL_MAPS[mat_name]
+            nmap_name = f"{mat_name}_n"
+            nmap_img = generate_tangent_normal_map(resized, out_size=n_sz, amplitude=n_amp)
+            nmap_path = os.path.join(img_out, f"{nmap_name}.iwi")
+            n_bytes = write_iwi_v5(nmap_img, nmap_path, mipmapped=True, clamp=clamp, is_normal_map=True)
+            nmap_kb = n_bytes // 1024
+            normal_manifest.append((nmap_name, n_sz, n_bytes))
+
         mat_bytes = write_cod2_material(
             mat_out, mat_name, mat_name,
             kind=mat_kind, surface_flags=surf_flag, contents=contents, tex_scale=tex_scale,
-            clamp=clamp, cull_none=cull_none,
+            clamp=clamp, cull_none=cull_none, normal_image_name=nmap_name,
         )
         web_size = (min(size[0], 512), min(size[1], 512))
         if keep_alpha:
@@ -2891,7 +3518,8 @@ def main():
                 os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
             )
         manifest.append((mat_name, size, iwi_bytes, mat_bytes))
-        print(f"[OK] {mat_name:28s} {size[0]}x{size[1]} clamp={int(clamp)} cull_none={int(cull_none)} -> IWi={iwi_bytes//1024:4d} KB, Mat={mat_bytes:3d} B")
+        n_tag = f" + NMap={nmap_kb:3d} KB" if nmap_name else ""
+        print(f"[OK] {mat_name:28s} {size[0]}x{size[1]} clamp={int(clamp)} cull_none={int(cull_none)} -> IWi={iwi_bytes//1024:4d} KB, Mat={mat_bytes:3d} B{n_tag}")
 
     # 1. Four Seamless Sky-Faded Sunny 1943 Budapest Horizon Vistas (1024x512, mipmapped + clamped)
     vista_imgs = build_seamless_horizon_vistas()
@@ -2959,6 +3587,20 @@ def main():
     relief_src = relief_src.crop(((rw - crop_w) // 2, (rh - crop_h) // 2, (rw - crop_w) // 2 + crop_w, (rh - crop_h) // 2 + crop_h))
     build_entry("budavar_strobl_relief", relief_src, (1024, 512), True, True, "world_opaque", SURF_ROCK, CONTENTS_SOLID, (76, 38))
 
+    # 3c. v1.9 Eight Bespoke 512x512 Budapest Heritage, Foliage, Signage & Café Materials (Sobel+AO baked, 0 external deps)
+    v19_specs = [
+        ("budavar_zsolnay_eosin", tex_zsolnay_eosin(), False, SURF_ROCK,  (64, 64)),
+        ("budavar_foliage_ivy",   tex_foliage_ivy(),   False, SURF_GRASS, (64, 64)),
+        ("budavar_foliage_bark",  tex_foliage_bark(),  False, SURF_BARK,  (64, 128)),
+        ("budavar_geranium_box",  tex_geranium_box(),  False, SURF_GRASS, (64, 64)),
+        ("budavar_shelter_sign",  tex_shelter_sign(),  True,  SURF_ROCK,  (64, 64)),
+        ("budavar_ruszwurm_sign", tex_ruszwurm_sign(), True,  SURF_METAL, (64, 64)),
+        ("budavar_litfas_poster", tex_litfas_poster(), False, SURF_PAPER, (128, 128)),
+        ("budavar_awning_stripe", tex_awning_stripe(), False, SURF_CLOTH, (64, 64)),
+    ]
+    for mname, img, do_clamp, sflag, tscale in v19_specs:
+        build_entry(mname, img, (512, 512), True, do_clamp, "world_opaque", sflag, CONTENTS_SOLID, tscale, seam_blend=False)
+
     # 4. Authentic 1943 Hungarian Street Posters & District I Enamel Street Signs
     build_entry("budavar_poster_legoltalom", make_poster_legoltalom(),       (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (64, 64))
     build_entry("budavar_poster_tungsram",   make_poster_tungsram(),         (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (64, 64))
@@ -2972,7 +3614,7 @@ def main():
     load_src = Image.open(find_artifact_img("budavar_recon_loadscreen"))
     build_entry("loadscreen_mp_budavar",     load_src,                       (1024, 1024), False, True, "2d", SURF_DEFAULT, CONTENTS_SOLID, (1024, 1024))
 
-    print(f"\nSuccessfully compiled {len(manifest)} custom CoD2 1.3 IWi v5 + binary material assets!")
+    print(f"\nSuccessfully compiled {len(manifest)} custom CoD2 1.3 IWi v5 + binary material assets (+ {len(normal_manifest)} DX9 DXT5 normal maps)!")
 
 
 if __name__ == "__main__":
