@@ -568,12 +568,62 @@ def audit_playability_and_spawns(m) -> tuple[list[str], dict]:
     if not hits(-278.0, -100.0, -124.0, -226.0, -28.0, -20.0):
         errors.append("UNSEALED SUB-TERRAIN ESCAPE WALL at S6_Kazamata_Mid (X=-280..-224, Z=-128..-16)!")
 
+    # Verify CoD2 1.3 (jump_height=39.0u) Ledge, Railing, Balustrade, Parapet & Cover Jumpability across Sectors 1-6
+    def standable_at(px: float, py: float, z_exp: float, h_box: float = 72.0):
+        for dz_i in range(16, -17, -1):
+            zt = z_exp + dz_i * 0.5
+            if not hits(px - 15.5, py - 15.5, zt + 0.25, px + 15.5, py + 15.5, zt + h_box):
+                if hits(px - 15.5, py - 15.5, zt - 1.5, px + 15.5, py + 15.5, zt + 0.25):
+                    return zt
+        return None
+
+    jump_targets = [
+        ("S1_Balcony_North_Railing",     (  32.0,   240.0, 128.0), (  32.0,   274.0, 164.0), 72.0),
+        ("S1_Stairwell_2F_Balustrade",   ( -48.0,    96.0, 128.0), ( -48.0,   126.0, 158.0), 72.0),
+        ("S1_Cafe_Pharmacy_Counter",     (  96.0,  -160.0,   2.0), ( 152.0,  -160.0,  38.0), 72.0),
+        ("S1_Street_Crate01",            (-360.0,   112.0,   0.0), (-360.0,   160.0,  36.0), 72.0),
+        ("S1_Kubelwagen_Hood",           ( 456.0,   -40.0,   0.0), ( 456.0,    12.0,  34.0), 72.0),
+        ("S1_Kubelwagen_Hood_To_Top",    ( 456.0,    12.0,  34.0), ( 456.0,    64.0,  58.0), 72.0),
+        ("S2_South_Terrace_Balustrade",  ( 140.0,   592.0,  64.0), ( 140.0,   554.0, 100.0), 72.0),
+        ("S2_East_Danube_Parapet",       ( 896.0,   800.0,  64.0), ( 942.0,   800.0, 100.0), 50.0),
+        ("S2_North_Curtain_Embrasure",   ( 278.0,  1280.0,  64.0), ( 278.0,  1322.0, 100.0), 50.0),
+        ("S2_Upper_Cloister_West_Bal",   ( 840.0,   800.0, 208.0), ( 800.0,   800.0, 244.0), 72.0),
+        ("S2_Upper_Cloister_East_Par",   ( 904.0,   786.0, 208.0), ( 942.0,   786.0, 244.0), 72.0),
+        ("S2_Tower_2F_Stair_Balustrade", ( 740.0,  1200.0, 208.0), ( 740.0,  1242.0, 244.0), 72.0),
+        ("S2_Sandbag_Cover",             ( 432.0,   688.0,  64.0), ( 432.0,   736.0, 100.0), 72.0),
+        ("S3_Oratory_East_Balustrade",   (-436.0,   900.0, 176.0), (-481.0,   900.0, 211.0), 72.0),
+        ("S3_Oratory_South_Balustrade",  (-600.0,   636.0, 176.0), (-600.0,   680.0, 211.0), 72.0),
+        ("S3_Nave_Oak_Pew",              (-636.0,   780.0,  64.0), (-636.0,   816.0, 100.0), 72.0),
+        ("S3_High_Altar_Mensa",          (-636.0,  1168.0,  80.0), (-636.0,  1212.0, 116.0), 72.0),
+        ("S4_East_Danube_Parapet",       ( 896.0,   148.0,  40.0), ( 942.0,   148.0,  76.0), 72.0),
+        ("S4_East_Danube_Merlon",        ( 942.0,   148.0,  76.0), ( 942.0,    88.0, 108.0), 72.0),
+        ("S4_Habsburg_Fence_Ledge_N",    ( 380.0,  -424.0,   0.0), ( 380.0,  -444.5,  36.0), 72.0),
+        ("S4_Habsburg_Fence_Ledge_S",    ( 380.0,  -500.0,   0.0), ( 380.0,  -479.5,  36.0), 72.0),
+        ("S4_Turul_Sandbag_Redoubt",     ( 700.0,   -88.0,  40.0), ( 752.0,   -88.0,  76.0), 72.0),
+        ("S5_Corinthian_Loggia_Bal",     (-316.0, -1076.0, 140.0), (-274.0, -1076.0, 176.0), 72.0),
+        ("S5_Stockl_Landing_Parapet",    (-216.0,  -844.0, 140.0), (-216.0,  -882.0, 176.0), 72.0),
+        ("S5_Courtyard_Crate01",         ( -48.0,  -712.0,   0.0), ( -48.0,  -760.0,  36.0), 72.0),
+        ("S6_North_Stairwell_Parapet",   (-624.0,   316.0,   0.0), (-624.0,   346.0,  36.0), 72.0),
+        ("S6_Mid_Stairwell_Parapet",     (-360.0,  -156.0,   0.0), (-360.0,  -126.0,  36.0), 72.0),
+        ("S6_South_Stairwell_Parapet",   (-624.0,  -380.0,   0.0), (-624.0,  -410.0,  36.0), 72.0),
+        ("S6_Underground_Crate_Cover",   (-656.0,     0.0,-128.0), (-716.0,     0.0, -92.0), 72.0),
+    ]
+    jumps_passed = 0
+    for jname, (fx, fy, fz), (lx, ly, lz), hb in jump_targets:
+        zf = standable_at(fx, fy, fz, 72.0)
+        zl = standable_at(lx, ly, lz, hb)
+        if zf is None or zl is None or not (0.0 < zl - zf <= 38.5):
+            errors.append(f"LEDGE NOT JUMPABLE '{jname}': floor={zf} (exp {fz}), ledge={zl} (exp {lz})")
+        else:
+            jumps_passed += 1
+
     return errors, {
         "total_spawns": sum(spawn_classes.values()),
         "spawn_breakdown": spawn_classes,
         "hq_radios": len(radio_coords),
         "verified_doorways": len(key_doorways),
         "verified_stairs": f"{stairs_passed}/{len(stair_paths)}",
+        "verified_jumps": f"{jumps_passed}/{len(jump_targets)}",
         "submodels": sub_names,
     }
 
@@ -838,8 +888,8 @@ def main():
     for e in t_errs[:25]:
         print("   ", e)
 
-    print(f"\n[4] PLAYABILITY, 76 SPAWNS, 5 GAMETYPES, 14 STAIRCASES & 13 KEY DOORWAYS AUDIT: {len(p_errs)} issues")
-    print(f"    Spawns={p_info['total_spawns']} {p_info['spawn_breakdown']} | HQ Radios={p_info['hq_radios']} | Doorways={p_info['verified_doorways']} | Stairs={p_info['verified_stairs']}")
+    print(f"\n[4] PLAYABILITY, 76 SPAWNS, 5 GAMETYPES, 14 STAIRCASES, 13 DOORWAYS & 29 JUMP LEDGES AUDIT: {len(p_errs)} issues")
+    print(f"    Spawns={p_info['total_spawns']} {p_info['spawn_breakdown']} | HQ Radios={p_info['hq_radios']} | Doorways={p_info['verified_doorways']} | Stairs={p_info['verified_stairs']} | Jumps={p_info['verified_jumps']}")
     for e in p_errs[:25]:
         print("   ", e)
 

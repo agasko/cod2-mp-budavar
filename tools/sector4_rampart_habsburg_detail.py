@@ -39,16 +39,16 @@ def _add_habsburg_gate_pier(
     # Structural core shaft [Z=0..z_top] (nz caulked on Z=0 plateau!)
     m.add_box(x0, y0, 0.0, x1, y1, z_top, mat_all=ASHLAR, mats={"nz": "caulk"}, tex_scale=64.0)
 
-    # 1. Protruding 4u Base Plinth [Z=0..28] + Sloped Drip [Z=28..32] strictly outside shaft
-    m.add_detail_box(x0 - 4.0, y0 - 4.0, 0.0, x0, y1 + 4.0, 28.0, STONE, visible_faces=("nx", "ny", "py"), tex_scale=48.0, collide=False)
-    m.add_detail_box(x1, y0 - 4.0, 0.0, x1 + 4.0, y1 + 4.0, 28.0, STONE, visible_faces=("px", "ny", "py"), tex_scale=48.0, collide=False)
-    m.add_detail_box(x0, y0 - 4.0, 0.0, x1, y0, 28.0, STONE, visible_faces=("ny",), tex_scale=48.0, collide=False)
-    m.add_detail_box(x0, y1, 0.0, x1, y1 + 4.0, 28.0, STONE, visible_faces=("py",), tex_scale=48.0, collide=False)
+    # 1. Protruding 4u Base Plinth [Z=0..28] + Sloped Drip [Z=28..32] strictly outside shaft (collide=True -> 32u jumpable!)
+    m.add_detail_box(x0 - 4.0, y0 - 4.0, 0.0, x0, y1 + 4.0, 28.0, STONE, visible_faces=("nx", "ny", "py"), tex_scale=48.0, collide=True)
+    m.add_detail_box(x1, y0 - 4.0, 0.0, x1 + 4.0, y1 + 4.0, 28.0, STONE, visible_faces=("px", "ny", "py"), tex_scale=48.0, collide=True)
+    m.add_detail_box(x0, y0 - 4.0, 0.0, x1, y0, 28.0, STONE, visible_faces=("ny",), tex_scale=48.0, collide=True)
+    m.add_detail_box(x0, y1, 0.0, x1, y1 + 4.0, 28.0, STONE, visible_faces=("py",), tex_scale=48.0, collide=True)
     # Drip cap ring [Z=28..32]
-    m.add_detail_box(x0 - 3.0, y0 - 3.0, 28.0, x0, y1 + 3.0, 32.0, TRIM, visible_faces=("nx", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(x1, y0 - 3.0, 28.0, x1 + 3.0, y1 + 3.0, 32.0, TRIM, visible_faces=("px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(x0, y0 - 3.0, 28.0, x1, y0, 32.0, TRIM, visible_faces=("ny", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(x0, y1, 28.0, x1, y1 + 3.0, 32.0, TRIM, visible_faces=("py", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(x0 - 3.0, y0 - 3.0, 28.0, x0, y1 + 3.0, 32.0, TRIM, visible_faces=("nx", "ny", "py", "pz"), tex_scale=32.0, collide=True)
+    m.add_detail_box(x1, y0 - 3.0, 28.0, x1 + 3.0, y1 + 3.0, 32.0, TRIM, visible_faces=("px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
+    m.add_detail_box(x0, y0 - 3.0, 28.0, x1, y0, 32.0, TRIM, visible_faces=("ny", "pz"), tex_scale=32.0, collide=True)
+    m.add_detail_box(x0, y1, 28.0, x1, y1 + 3.0, 32.0, TRIM, visible_faces=("py", "pz"), tex_scale=32.0, collide=True)
 
     # 2. Alternating Horizontal Rusticated Ashlar Bands on East/West edges [Z=44..z_top-20]
     rz = 48.0
@@ -76,11 +76,11 @@ def _add_wrought_iron_fence_wing_x(
     x0: float, x1: float,
     y_center: float,
     z_floor: float = 0.0,
-    plinth_h: float = 44.0,
+    plinth_h: float = 36.0,
     fence_top: float = 132.0,
 ):
     """
-    Constructs a Neo-Baroque Habsburg-kapu ashlar dwarf wall (44u crouch cover!) topped by
+    Constructs a Neo-Baroque Habsburg-kapu ashlar dwarf wall (36u jumpable stone coping ledge!) topped by
     genuine 3D individual wrought-iron spear pickets, horizontal rails, and iron intermediate posts.
     """
     ASHLAR = "budavar_palota_ashlar"
@@ -88,14 +88,14 @@ def _add_wrought_iron_fence_wing_x(
     TRIM   = "mtl_caen_trim_ext_church_01"
     IRON   = "duhoc_metal_bunkertrim"
 
-    # 1. Structural 44u Dwarf Ashlar Wall [Z=z_floor..z_floor+plinth_h-4] + overhanging molded coping [plinth_h-4..plinth_h]
+    # 1. Structural 36u Dwarf Ashlar Wall [Z=z_floor..z_floor+plinth_h-4] + wide overhanging molded coping [y_center+-14, plinth_h-4..plinth_h]
     z_cap0 = z_floor + plinth_h - 4.0
     z_cap1 = z_floor + plinth_h
-    m.add_box(x0, y_center - 8.0, z_floor, x1, y_center + 8.0, z_cap0, mat_all=ASHLAR, mats={"nz": "caulk", "nx": "caulk", "px": "caulk"}, tex_scale=64.0)
-    m.add_detail_box(x0, y_center - 10.0, z_cap0, x1, y_center + 10.0, z_cap1, STONE, visible_faces=("ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
+    m.add_box(x0, y_center - 11.0, z_floor, x1, y_center + 11.0, z_cap0, mat_all=ASHLAR, mats={"nz": "caulk", "pz": "caulk", "nx": "caulk", "px": "caulk"}, tex_scale=64.0)
+    m.add_detail_box(x0, y_center - 14.0, z_cap0, x1, y_center + 14.0, z_cap1, STONE, visible_faces=("ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=True)
     # Lower base plinth trim along North & South faces [Z=0..12]
-    m.add_detail_box(x0, y_center - 10.0, z_floor, x1, y_center - 8.0, z_floor + 12.0, TRIM, visible_faces=("ny", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(x0, y_center + 8.0, z_floor, x1, y_center + 10.0, z_floor + 12.0, TRIM, visible_faces=("py", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(x0 + 4.0, y_center - 13.0, z_floor, x1 - 4.0, y_center - 11.0, z_floor + 12.0, TRIM, visible_faces=("ny", "pz"), tex_scale=32.0, collide=True)
+    m.add_detail_box(x0 + 4.0, y_center + 11.0, z_floor, x1 - 4.0, y_center + 13.0, z_floor + 12.0, TRIM, visible_faces=("py", "pz"), tex_scale=32.0, collide=True)
 
     # 2. 3D Wrought-Iron Horizontal Rails [bottom z_cap1+8..+11, top fence_top-14..-11]
     z_rb0, z_rb1 = z_cap1 + 8.0, z_cap1 + 11.0
@@ -124,8 +124,8 @@ def _add_wrought_iron_fence_wing_x(
         m.add_detail_box(bx - hw, y_center - hw, z_rt1, bx + hw, y_center + hw, ft - 5.0, IRON, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
         m.add_detail_box(bx - (hw + 1.0), y_center - hw, ft - 5.0, bx + (hw + 1.0), y_center + hw, ft, TRIM if is_post else IRON, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
 
-    # Invisible player-clip above the dwarf wall so players can shoot cleanly through iron bars without hopping the palace fence!
-    m.add_box(x0, y_center - 4.0, z_cap1, x1, y_center + 4.0, fence_top, mat_all="clip_player", render=False, detail=True)
+    # Thin 3u invisible player-clip on the iron bars (leaves crisp 12.5u-deep jumpable stone coping ledges at Z=36 on BOTH sides!)
+    m.add_box(x0, y_center - 1.5, z_cap1, x1, y_center + 1.5, fence_top, mat_all="clip_player", render=False, detail=True)
 
 
 def build_sector_4_rampart_habsburg(m: CoD2MapBuilder):
@@ -160,26 +160,26 @@ def build_sector_4_rampart_habsburg(m: CoD2MapBuilder):
 
     # Layered West Terrace Retaining Wall along X=672 (split cleanly around West Staircase Y[-128..0]!)
     for wy0, wy1 in ((-444.0, -144.0), (16.0, 252.0)):
-        # Battered base plinth [X=667..672, Z=0..14] + Sloped drip [Z=14..18]
-        m.add_detail_box(667.0, wy0, 0.0, 672.0, wy1, 14.0, ASHLAR, visible_faces=("nx", "ny", "py"), tex_scale=48.0, collide=False)
-        m.add_sloped_wedge(667.0, wy0, 14.0, 672.0, wy1, 18.0, "+x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
-        # Vertical lesene pilasters every ~64u [Z=18..34]
+        # Colliding 10u protruding base plinth [X=662..672, Z=0..14..17] -> step onto Z=17 & jump onto Z=40 terrace!
+        m.add_detail_box(662.0, wy0, 0.0, 672.0, wy1, 14.0, ASHLAR, visible_faces=("nx", "ny", "py"), tex_scale=48.0, collide=True)
+        m.add_sloped_wedge(662.0, wy0, 14.0, 672.0, wy1, 17.0, "+x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
+        # Vertical lesene pilasters every ~64u [Z=17..34]
         span_w = wy1 - wy0
         n_p = max(2, int(round(span_w / 64.0)) + 1)
         for pi in range(n_p):
             py = round(wy0 + (span_w - 10.0) * (pi / max(1, n_p - 1)), 1)
-            m.add_detail_box(668.0, py, 18.0, 672.0, py + 10.0, 34.0, TRIM, visible_faces=("nx", "ny", "py"), tex_scale=32.0, collide=False)
-        # Overhanging molded terrace coping slab [X=666..672, Z=34..40]
-        m.add_detail_box(666.0, wy0 - 1.0, 34.0, 672.0, wy1 + 1.0, 40.0, STONE, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+            m.add_detail_box(668.0, py, 17.0, 672.0, py + 10.0, 34.0, TRIM, visible_faces=("nx", "ny", "py"), tex_scale=32.0, collide=False)
+        # Overhanging molded terrace coping slab [X=667..672, Z=34..40]
+        m.add_detail_box(667.0, wy0 - 1.0, 34.0, 672.0, wy1 + 1.0, 40.0, STONE, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
 
-    # South Terrace Retaining Wall along Y=-448 [X=672..928, Z=0..40] (plinth + drip + coping!)
-    m.add_detail_box(674.0, -453.0, 0.0, 926.0, -448.0, 14.0, ASHLAR, visible_faces=("nx", "px", "ny"), tex_scale=48.0, collide=False)
-    m.add_sloped_wedge(674.0, -453.0, 14.0, 926.0, -448.0, 18.0, "+y", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
-    m.add_detail_box(672.0, -454.0, 34.0, 928.0, -448.0, 40.0, STONE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+    # South Terrace Retaining Wall along Y=-448 [X=672..928, Z=0..40] (colliding 10u base plinth Z=0..14..17 + coping!)
+    m.add_detail_box(674.0, -458.0, 0.0, 926.0, -448.0, 14.0, ASHLAR, visible_faces=("nx", "px", "ny"), tex_scale=48.0, collide=True)
+    m.add_sloped_wedge(674.0, -458.0, 14.0, 926.0, -448.0, 17.0, "+y", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
+    m.add_detail_box(672.0, -453.0, 34.0, 928.0, -448.0, 40.0, STONE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
 
-    # Low Stone Terrace Edge Curbs / Protective Parapet along South Edge [X=674..840, Y=-448..-436, Z=40..82] (42u crouch cover overlooking Hunyadi Courtyard!)
-    m.add_detail_box(674.0, -448.0, 40.0, 840.0, -436.0, 76.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=64.0)
-    m.add_detail_box(672.0, -450.0, 76.0, 842.0, -434.0, 82.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
+    # Low Stone Terrace Edge Curbs / Protective Parapet along South Edge [X=674..840, Y=-448..-436, Z=40..76] (+36u jumpable!)
+    m.add_detail_box(674.0, -448.0, 40.0, 840.0, -436.0, 70.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=64.0, collide=True)
+    m.add_detail_box(672.0, -450.0, 70.0, 842.0, -434.0, 76.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=True)
 
     # --- Micro-Detailed Access Staircases up to Turul Terrace (8u rise, 2u nosing!) ---
     # (A) North Promenade Stairs [X=688..912, Y=256..348, Z=0..40, climbing -Y] + Stepped Side Cheek Walls & Newels
@@ -200,60 +200,60 @@ def build_sector_4_rampart_habsburg(m: CoD2MapBuilder):
     # =========================================================================
     # 2. EAST DANUBE CRENELLATED RAMPART WALL & GARGOYLES (X[928..960], Y[-448..+544])
     # =========================================================================
-    # Main structural sealing rampart wall [Z=0..82] (nz caulked on Z=0, py caulked against Sector 2 terrace at Y=544!)
-    m.add_box(928.0, -448.0, 0.0, 960.0, 544.0, 82.0, mat_all=WALL, mats={"nz": "caulk", "py": "caulk"}, tex_scale=96.0)
-    # v1.4 anti-escape: invisible player clip on the rampart crown & merlons (no jumping over into the Danube void)
-    m.add_box(928.0, -448.0, 82.0, 960.0, 544.0, 160.0, mat_all="clip_player", render=False, detail=True)
-    # Molded inner & outer parapet coping cornices strictly outside X[928..960] [Z=76..82]
-    m.add_detail_box(925.0, -446.0, 76.0, 928.0, 542.0, 82.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
-    m.add_detail_box(960.0, -446.0, 76.0, 964.0, 542.0, 82.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+    # Main structural sealing rampart wall [Z=0..76] (+36u jumpable above Z=40 deck! Outer X=960..992 perimeter clip prevents falling off!)
+    m.add_box(928.0, -448.0, 0.0, 960.0, 544.0, 76.0, mat_all=WALL, mats={"nz": "caulk", "py": "caulk"}, tex_scale=96.0)
+    # Molded inner & outer parapet coping cornices strictly outside X[928..960] [Z=70..76]
+    m.add_detail_box(925.0, -446.0, 70.0, 928.0, 542.0, 76.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=True)
+    m.add_detail_box(960.0, -446.0, 70.0, 964.0, 542.0, 76.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
     # Exterior cliff-side stone buttress strips & 6 projecting Danube rainwater gargoyle spouts along X=960
     for gy in (-380.0, -220.0, -60.0, 100.0, 260.0, 420.0):
-        m.add_detail_box(960.0, gy - 8.0, 0.0, 965.0, gy + 8.0, 72.0, ASHLAR, visible_faces=("px", "ny", "py", "pz"), tex_scale=48.0, collide=False)
-        m.add_detail_box(964.0, gy - 4.0, 74.0, 978.0, gy + 4.0, 80.0, STONE, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-        m.add_detail_box(978.0, gy - 3.0, 76.0, 984.0, gy + 3.0, 81.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(960.0, gy - 8.0, 0.0, 965.0, gy + 8.0, 66.0, ASHLAR, visible_faces=("px", "ny", "py", "pz"), tex_scale=48.0, collide=False)
+        m.add_detail_box(964.0, gy - 4.0, 68.0, 978.0, gy + 4.0, 74.0, STONE, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(978.0, gy - 3.0, 70.0, 984.0, gy + 3.0, 75.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
 
-    # 7 Carved Crenellated Rampart Merlons [Z=82..106] with overhanging sloped stone weatherings [Z=106..112]!
+    # 7 Carved Crenellated Rampart Merlons [Z=76..102] with overhanging sloped stone weatherings [Z=102..108 -> +32u jumpable above parapet!]
     for my in (-320.0, -184.0, -48.0, 88.0, 224.0, 360.0, 472.0):
-        m.add_detail_box(928.0, my - 22.0, 82.0, 960.0, my + 22.0, 106.0, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
-        m.add_sloped_wedge(926.0, my - 24.0, 106.0, 962.0, my + 24.0, 112.0, "-x", TRIM, mat_sides=STONE, mat_high_back=STONE, mat_bottom="caulk", tex_scale=32.0)
+        m.add_detail_box(928.0, my - 22.0, 76.0, 960.0, my + 22.0, 102.0, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0, collide=True)
+        m.add_sloped_wedge(926.0, my - 24.0, 102.0, 962.0, my + 24.0, 108.0, "-x", TRIM, mat_sides=STONE, mat_high_back=STONE, mat_bottom="caulk", tex_scale=32.0, collide=True)
 
     # =========================================================================
-    # 3. SCULPTED 3D TURUL MONUMENT OF BUDA CASTLE (X[844..928], Y[-440..-356], Z=40..208)
+    # 3. SCULPTED 3D TURUL MONUMENT OF BUDA CASTLE (X[844..928], Y[-440..-356], Z=40..218)
     # =========================================================================
     TCX, TCY = 886.0, -398.0
-    # Tier 1: Carved base plinth [Z=40..54]
-    m.add_detail_box(846.0, -438.0, 40.0, 926.0, -358.0, 54.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0)
-    # Tier 2: Tall Neo-Baroque rusticated obelisk shaft [Z=54..136] + 4 corner engaged colonnettes
-    m.add_detail_box(856.0, -428.0, 54.0, 916.0, -368.0, 136.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
-    for dx_c, dy_c in ((-32.0, -32.0), (28.0, -32.0), (-32.0, 28.0), (28.0, 28.0)):
-        m.add_detail_box(TCX + dx_c, TCY + dy_c, 54.0, TCX + dx_c + 4.0, TCY + dy_c + 4.0, 136.0, TRIM, visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
+    # Tier 1: Carved base plinth [Z=40..54] (+14u steppable/jumpable!)
+    m.add_detail_box(846.0, -438.0, 40.0, 926.0, -358.0, 54.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0, collide=True)
+    # Tier 2: Stepped upper plinth [Z=54..76] (+36u jumpable from Z=40 terrace, +22u from Tier 1, 74u headroom below cornice!)
+    m.add_detail_box(852.0, -432.0, 54.0, 920.0, -364.0, 76.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0, collide=True)
+    # Tier 3: Tall Neo-Baroque rusticated obelisk shaft [Z=76..150] + 4 corner engaged colonnettes
+    m.add_detail_box(860.0, -424.0, 76.0, 912.0, -372.0, 150.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0, collide=True)
+    for dx_c, dy_c in ((-28.0, -28.0), (24.0, -28.0), (-28.0, 24.0), (24.0, 24.0)):
+        m.add_detail_box(TCX + dx_c, TCY + dy_c, 76.0, TCX + dx_c + 4.0, TCY + dy_c + 4.0, 150.0, TRIM, visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
     # Hungarian Coat-of-Arms Relief Plaque facing West toward Tárnok utca
-    m.add_detail_box(853.0, -412.0, 82.0, 856.0, -384.0, 118.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    # Tier 3: Overhanging Baroque Cornice [Z=136..148] + Bronze Perch Orb [Z=148..158]
-    m.add_detail_box(848.0, -436.0, 136.0, 924.0, -360.0, 148.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
-    m.add_detail_box(872.0, -412.0, 148.0, 900.0, -384.0, 158.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-    # Tier 4: 3D Sculpted Bronze Turul Mythical Falcon with Outstretched Wings & Sword of Attila [Z=158..208]!
+    m.add_detail_box(857.0, -412.0, 90.0, 860.0, -384.0, 130.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    # Tier 4: Overhanging Baroque Cornice [Z=150..162] + Bronze Perch Orb [Z=162..172]
+    m.add_detail_box(852.0, -432.0, 150.0, 920.0, -364.0, 162.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
+    m.add_detail_box(872.0, -412.0, 162.0, 900.0, -384.0, 172.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
+    # Tier 5: 3D Sculpted Bronze Turul Mythical Falcon with Outstretched Wings & Sword of Attila [Z=172..218]!
     # Torso & Chest
-    m.add_detail_box(876.0, -408.0, 158.0, 896.0, -388.0, 188.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(876.0, -408.0, 172.0, 896.0, -388.0, 202.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
     # Crowned Eagle Head & Hooked Beak facing East over the Danube (+X)
-    m.add_detail_box(880.0, -404.0, 188.0, 894.0, -392.0, 200.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(894.0, -401.0, 191.0, 902.0, -395.0, 196.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(880.0, -404.0, 202.0, 894.0, -392.0, 214.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(894.0, -401.0, 205.0, 902.0, -395.0, 210.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
     # Outstretched Sweeping Bronze Wings (North & South spans, stepped upward like real Buda Castle Turul!)
-    m.add_detail_box(880.0, -436.0, 174.0, 890.0, -408.0, 192.0, BRONZE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(881.0, -456.0, 184.0, 889.0, -436.0, 204.0, BRONZE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(880.0, -388.0, 174.0, 890.0, -360.0, 192.0, BRONZE, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(881.0, -360.0, 184.0, 889.0, -340.0, 204.0, BRONZE, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    # Sword of Attila gripped horizontally in the Turul's talons [Z=154..158]
-    m.add_detail_box(862.0, -400.0, 154.0, 872.0, -396.0, 158.0, IRON, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(900.0, -400.0, 154.0, 916.0, -396.0, 158.0, IRON, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(880.0, -436.0, 188.0, 890.0, -408.0, 206.0, BRONZE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(881.0, -456.0, 198.0, 889.0, -436.0, 218.0, BRONZE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(880.0, -388.0, 188.0, 890.0, -360.0, 206.0, BRONZE, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(881.0, -360.0, 198.0, 889.0, -340.0, 218.0, BRONZE, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    # Sword of Attila gripped horizontally in the Turul's talons [Z=168..172]
+    m.add_detail_box(862.0, -400.0, 168.0, 872.0, -396.0, 172.0, IRON, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    m.add_detail_box(900.0, -400.0, 168.0, 916.0, -396.0, 172.0, IRON, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
 
-    # Tactical WWII Sandbag Redoubt & Timber-Braced Parapet Cover on Turul Terrace (clear of hqradio (816,32,40) & DM spawn (816,128,44)!)
+    # Tactical WWII Sandbag Redoubt & Timber-Braced Parapet Cover on Turul Terrace (+36u jumpable clip Z=40..76!)
     m.add_misc_model("military_sandbag_longsection", (752, -88, 40), (0, 90, 0))
-    m.add_box(728.0, -144.0, 40.0, 776.0, -32.0, 82.0, mat_all="clip", render=False, detail=True)
-    # Timber duckboard floor planks & carved stone bench overlooking the Danube
-    m.add_detail_box(720.0, -256.0, 40.0, 744.0, -200.0, 56.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
-    m.add_detail_box(718.0, -258.0, 56.0, 746.0, -198.0, 61.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
+    m.add_box(728.0, -144.0, 40.0, 776.0, -32.0, 76.0, mat_all="clip", render=False, detail=True)
+    # Carved stone bench overlooking the Danube (+21u jumpable Z=40..61!)
+    m.add_detail_box(720.0, -256.0, 40.0, 744.0, -200.0, 56.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=True)
+    m.add_detail_box(718.0, -258.0, 56.0, 746.0, -198.0, 61.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
     m.add_misc_model("prop_streetlamp_off", (728, 212, 40), (0, 0, 0))
     m.add_misc_model("prop_streetlamp_off", (728, -320, 40), (0, 0, 0))
 
@@ -278,9 +278,9 @@ def build_sector_4_rampart_habsburg(m: CoD2MapBuilder):
     m.add_detail_box(20.0, -466.0, 220.0, 44.0, -458.0, 230.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
     m.add_detail_box(30.0, -464.0, 230.0, 34.0, -460.0, 240.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
 
-    # West & East Wrought-Iron Balustrade Fence Wings on 44u Ashlar Crouch Cover Walls!
-    _add_wrought_iron_fence_wing_x(m, -408.0, -168.0, -462.0, 0.0, plinth_h=44.0, fence_top=132.0)
-    _add_wrought_iron_fence_wing_x(m,  232.0,  592.0, -462.0, 0.0, plinth_h=44.0, fence_top=132.0)
+    # West & East Wrought-Iron Balustrade Fence Wings on 36u Jumpable Stone Coping Ledges!
+    _add_wrought_iron_fence_wing_x(m, -408.0, -168.0, -462.0, 0.0, plinth_h=36.0, fence_top=132.0)
+    _add_wrought_iron_fence_wing_x(m,  232.0,  592.0, -462.0, 0.0, plinth_h=36.0, fence_top=132.0)
 
     # 3D Wrought-Iron Gate Leaf at West Gate Jamb (inset +2u clear of pier rustication, leaves 224u lane open!)
     m.add_wrought_iron_gate(-106.0, -46.0, -462.0, 0.0, height=112.0)

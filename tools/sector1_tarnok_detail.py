@@ -141,8 +141,8 @@ def _add_recessed_window_x(
         v_out = "nx"
         vis_ext_box = ("nx", "ny", "py", "nz", "pz")
 
-    # 1. Protruding Exterior Stone Sill (strictly outside x_ext) + 2u Reveal Sill Liner inside opening + 2 Corbel Brackets
-    m.add_detail_box(xs0, y0 - jamb_w - 2.0, z0 - 4.0, xs1, y1 + jamb_w + 2.0, z0, mat_stone, visible_faces=vis_ext_box, tex_scale_xy=(64.0, 32.0), collide=False)
+    # 1. Protruding Exterior Stone Sill (strictly outside x_ext, collide=True) + 2u Reveal Sill Liner inside opening + 2 Corbel Brackets
+    m.add_detail_box(xs0, y0 - jamb_w - 2.0, z0 - 4.0, xs1, y1 + jamb_w + 2.0, z0, mat_stone, visible_faces=vis_ext_box, tex_scale_xy=(64.0, 32.0), collide=True)
     m.add_detail_box(xr0, y0, z0, xr1, y1, z0 + 2.0, mat_stone, visible_faces=("pz", v_out), tex_scale_xy=(64.0, 32.0), collide=False)
     m.add_detail_box(xc0, y0 - 2.0, z0 - 10.0, xc1, y0 + 4.0, z0 - 4.0, mat_stone, visible_faces=(v_out, "ny", "py", "nz"), tex_scale=32.0, collide=False)
     m.add_detail_box(xc0, y1 - 4.0, z0 - 10.0, xc1, y1 + 2.0, z0 - 4.0, mat_stone, visible_faces=(v_out, "ny", "py", "nz"), tex_scale=32.0, collide=False)
@@ -220,7 +220,7 @@ def _add_recessed_window_y(
         v_out = "ny"
         vis_ext_box = ("ny", "nx", "px", "nz", "pz")
 
-    m.add_detail_box(x0 - jamb_w - 2.0, ys0, z0 - 4.0, x1 + jamb_w + 2.0, ys1, z0, mat_stone, visible_faces=vis_ext_box, tex_scale_xy=(64.0, 32.0), collide=False)
+    m.add_detail_box(x0 - jamb_w - 2.0, ys0, z0 - 4.0, x1 + jamb_w + 2.0, ys1, z0, mat_stone, visible_faces=vis_ext_box, tex_scale_xy=(64.0, 32.0), collide=True)
     m.add_detail_box(x0, yr0, z0, x1, yr1, z0 + 2.0, mat_stone, visible_faces=("pz", v_out), tex_scale_xy=(64.0, 32.0), collide=False)
     m.add_detail_box(x0 - 2.0, yc0, z0 - 10.0, x0 + 4.0, yc1, z0 - 4.0, mat_stone, visible_faces=(v_out, "nx", "px", "nz"), tex_scale=32.0, collide=False)
     m.add_detail_box(x1 - 4.0, yc0, z0 - 10.0, x1 + 2.0, yc1, z0 - 4.0, mat_stone, visible_faces=(v_out, "nx", "px", "nz"), tex_scale=32.0, collide=False)
@@ -373,8 +373,8 @@ def _add_cantilever_balcony_y(
             cy0, cy1 = (y_wall, y_wall + reach) if face_dir == "py" else (y_wall - reach, y_wall)
             m.add_detail_box(cx - 5.0, cy0, zt0, cx + 5.0, cy1, zt1, "budavar_palota_ashlar", visible_faces=(v_front, "nx", "px", "nz"), tex_scale=32.0, collide=False)
 
-    # 3. 44u-high Wrought-Iron Railing (z_floor .. z_floor + 44): smooth player/bullet clip + individual 2x2 iron bars!
-    z_rail_top = z_floor + 44.0
+    # 3. 36u-high Wrought-Iron Railing (z_floor .. z_floor + 36): jumpable player clip + individual 2x2 iron bars!
+    z_rail_top = z_floor + 36.0
     # Corner & center 4x4 newel posts + finial caps
     for px in (x0 + 2.0, xm, x1 - 2.0):
         m.add_detail_box(px - 2.0, yr0, z_floor, px + 2.0, yr1, z_rail_top + 3.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
@@ -408,7 +408,7 @@ def _add_cantilever_balcony_y(
             m.add_detail_box(sx - 1.0, by - 1.0, z_floor + 5.0, sx + 1.0, by + 1.0, z_rail_top - 3.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
         by += 12.0
 
-    # Clean 44u player-safety crouch clip around balcony railing perimeter
+    # Clean 36u jumpable player clip around balcony railing perimeter (exact z_rail_top)
     m.add_box(x0, yr0, z_floor, x1, yr1, z_rail_top, mat_all="clip_player", render=False, detail=True)
     m.add_box(x0, sy_a, z_floor, x0 + 4.0, sy_b, z_rail_top, mat_all="clip_player", render=False, detail=True)
     m.add_box(x1 - 4.0, sy_a, z_floor, x1, sy_b, z_rail_top, mat_all="clip_player", render=False, detail=True)
@@ -720,31 +720,33 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
     m.add_detail_box(-192.0, -256.0, 36.0, -190.0, -112.0, 39.0, "duhoc_wood_beam1", visible_faces=("px", "pz", "nz"), tex_scale=32.0, collide=False)
     m.add_detail_box( 254.0, -144.0, 36.0,  256.0,  -48.0, 39.0, "duhoc_wood_beam1", visible_faces=("nx", "pz", "nz"), tex_scale=32.0, collide=False)
 
-    # 4. Paneled Ruszwurm / Arany Sas Pharmacy Counter (X[128..176], Y[-224..-96], Z=+2..+46 -> exact 44u crouch cover!)
-    #    Core cabinet + 3 recessed front frames + 2u overhanging marble/stone countertop!
-    m.add_detail_box(130.0, -222.0,  2.0, 174.0, -98.0, 43.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py"), tex_scale=64.0)
+    # 4. Paneled Ruszwurm / Arany Sas Pharmacy Counter (X[128..176], Y[-224..-96], Z=+2..+38 -> exact 36u jumpable cover!)
+    #    Core cabinet + 3 recessed front frames + 2u overhanging marble/stone countertop + interior café window step!
+    m.add_detail_box(130.0, -222.0,  2.0, 174.0, -98.0, 35.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py"), tex_scale=64.0, collide=True)
     for py_p in (-216.0, -176.0, -136.0):
-        m.add_detail_box(128.0, py_p, 8.0, 130.0, py_p + 32.0, 38.0, "mtl_caen_int_woodpanel", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(126.0, -226.0, 43.0, 178.0, -94.0, 46.0, "budavar_palota_ashlar", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=64.0)
+        m.add_detail_box(128.0, py_p, 6.0, 130.0, py_p + 32.0, 31.0, "mtl_caen_int_woodpanel", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(126.0, -226.0, 35.0, 178.0, -94.0, 38.0, "budavar_palota_ashlar", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=64.0, collide=True)
+    # Interior oak window-seat step beneath Open Café Window (Z=2..18 -> step up to vault onto Z=42 window sill!)
+    m.add_detail_box(242.0, 108.0, 2.0, 256.0, 164.0, 18.0, "duhoc_wood_beam1", visible_faces=("nx", "ny", "py", "pz"), tex_scale=32.0, collide=True)
 
     # 5. 16-Step Micro-Detailed Oak Staircase to 2nd Floor (X[-144..+48], Y[+128..+192], Z=+2 -> +128, 8u rise / 12u run, 2u nosings!)
     #    v1.4: 48u flat landing X[-192..-144] in front of the first step (was 4u -> unclimbable 2nd step).
     m.add_stairs(-144.0, 128.0, 48.0, 192.0, 2.0, 128.0, "+x", "v_wood_step_top01", "v_wood_step_rise01", "duhoc_wood_beam1", step_height=8.0, nosing=2.0, tread_thick=2.0, caulk_sides=("py",))
     # Staircase Southern Wooden Newel Post & Balustrade (Y[+124..+128]) - lower half only (no overlap with 2F guardrail)
-    m.add_detail_box(  48.0, 124.0, 2.0,   54.0, 128.0, 116.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
-    m.add_detail_box(  48.0, 124.0, 128.0, 54.0, 128.0, 172.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+    m.add_detail_box(  48.0, 124.0, 2.0,   54.0, 128.0, 116.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=True)
+    m.add_detail_box(  48.0, 124.0, 128.0, 54.0, 128.0, 158.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
     for si in range(1, 11, 2):
         bx = -144.0 + si * 12.0
         bz = 2.0 + (si + 1) * 8.0
-        m.add_detail_box(bx, 125.0, bz, bx + 2.0, 127.0, bz + 38.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(bx, 125.0, bz, bx + 2.0, 127.0, bz + 34.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
 
-    # 6. 2nd-Floor Apartment Micro-Detailing: Carpet Runner (Z=128..130), Stairwell Guardrail (Z=128..172), Ceiling Beams & Carved Fireplace!
+    # 6. 2nd-Floor Apartment Micro-Detailing: Carpet Runner (Z=128..130), Stairwell Guardrail (Z=128..158, 30u -> 74u standing headroom!), Ceiling Beams & Carved Fireplace!
     m.add_detail_box(-144.0, -216.0, 128.0, 208.0, 96.0, 130.0, "mtl_caen_floor_int_carpet_01", visible_faces=("pz", "nx", "px", "ny", "py"), tex_scale=96.0, collide=False)
-    # 2nd-floor stairwell protective oak balustrade along Y[124..128], X[-144..+48]
-    m.add_detail_box(-144.0, 124.0, 168.0, 48.0, 128.0, 172.0, "duhoc_wood_beam1", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0)
+    # 2nd-floor stairwell protective oak balustrade along Y[124..128], X[-144..+48] (30u jumpable height with 74u > 72u ceiling clearance)
+    m.add_detail_box(-144.0, 124.0, 154.0, 48.0, 128.0, 158.0, "duhoc_wood_beam1", visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
     for gx in range(-132, 48, 16):
-        m.add_detail_box(gx, 125.0, 128.0, gx + 2.0, 127.0, 168.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
-    m.add_box(-144.0, 124.0, 128.0, 48.0, 128.0, 172.0, mat_all="clip_player", render=False, detail=True)
+        m.add_detail_box(gx, 125.0, 128.0, gx + 2.0, 127.0, 154.0, "duhoc_wood_beam1", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
+    m.add_box(-144.0, 124.0, 128.0, 48.0, 128.0, 158.0, mat_all="clip_player", render=False, detail=True)
 
     # 2nd-floor exposed oak ceiling beams (Z = +224..+232)
     for by in range(-232, 185, 56):
@@ -837,8 +839,9 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
         m.add_detail_box(-768.0, by_c - 4.0, 102.0, -746.0, by_c + 4.0, 112.0, "budavar_palota_ashlar", visible_faces=("px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
         m.add_detail_box(-768.0, by_c - 4.0, 112.0, -730.0, by_c + 4.0, 122.0, "budavar_palota_ashlar", visible_faces=("px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
     for py_b in range(-84, 23, 12):
-        m.add_detail_box(-724.0, py_b - 1.0, 132.0, -722.0, py_b + 1.0, 170.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
-    m.add_detail_box(-725.0, -88.0, 170.0, -721.0, 24.0, 173.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+        m.add_detail_box(-724.0, py_b - 1.0, 132.0, -722.0, py_b + 1.0, 165.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
+    m.add_detail_box(-725.0, -88.0, 165.0, -721.0, 24.0, 168.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
+    m.add_box(-725.0, -88.0, 132.0, -721.0, 24.0, 168.0, mat_all="clip_player", render=False, detail=True)
     m.add_detail_box(-720.0, -60.0, 127.0, -717.0, -4.0, 129.0, "duhoc_metal_bunkertrim", visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
     m.add_decal_panel("px", -718.0, -56.0, -8.0, 32.0, 128.0, "budavar_banner_axis")
     _add_recessed_window_x(m, "px", -768.0, -136.0, -96.0, 162.0, 214.0, open_combat=False, with_shutters=False)
@@ -848,13 +851,13 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
     m.add_box(-1024.0, 96.0, 0.0, -784.0, 352.0, 240.0, mat_all="caulk", mats={"px": EXT_U, "py": EXT_U})
     _emit_punctured_facade_x(
         -784.0, -768.0, 96.0, 352.0, 0.0, 240.0,
-        [(136.0, 192.0, 152.0, 204.0), (256.0, 312.0, 152.0, 204.0), (256.0, 312.0, 44.0, 96.0)],
+        [(136.0, 192.0, 152.0, 204.0), (256.0, 312.0, 152.0, 204.0), (256.0, 312.0, 42.0, 94.0)],
         EXT_U, cap_ny=False, cap_py=True,
     )
     m.add_gable_roof(-1024.0,  96.0, -756.0, 356.0, 240.0, 326.0, "y", "dawnville2_clay_rooftiles01", EXT_U, detail=False)
     _add_recessed_window_x(m, "px", -768.0, 136.0, 192.0, 152.0, 204.0, open_combat=False, with_shutters=True)
     _add_recessed_window_x(m, "px", -768.0, 256.0, 312.0, 152.0, 204.0, open_combat=False, with_shutters=True)
-    _add_recessed_window_x(m, "px", -768.0, 256.0, 312.0,  44.0,  96.0, open_combat=False, with_shutters=True)
+    _add_recessed_window_x(m, "px", -768.0, 256.0, 312.0,  42.0,  94.0, open_combat=False, with_shutters=True)
 
     # Western Townhouse Continuous Plinths, Party-Wall Stone Pilasters (4u relief), Belt Cornices (5u relief), Chimneys & Downspouts!
     for wy0, wy1 in [(-416.0, -346.0), (-230.0, -64.0), (0.0, 352.0)]:
@@ -899,29 +902,31 @@ def build_sector_1_tarnok_hub(m: CoD2MapBuilder):
         (372.0, -224.0, -184.0, 12.0, 28.0, "budavar_soskut_stone"),
         (372.0, -182.0, -140.0, 12.0, 28.0, "duhoc_stone_wall"),
         (372.0, -138.0, -104.0, 12.0, 28.0, "budavar_soskut_stone"),
-        (372.0, -212.0, -168.0, 28.0, 44.0, "budavar_palota_ashlar"),
-        (372.0, -166.0, -124.0, 28.0, 44.0, "budavar_soskut_stone"),
-        (372.0, -122.0, -108.0, 28.0, 36.0, "duhoc_stone_wall"),
+        (372.0, -212.0, -168.0, 28.0, 36.0, "budavar_palota_ashlar"),
+        (372.0, -166.0, -124.0, 28.0, 35.0, "budavar_soskut_stone"),
+        (372.0, -122.0, -108.0, 28.0, 32.0, "duhoc_stone_wall"),
     ]:
-        m.add_detail_box(blk_x0, blk_y0, bz0, blk_x0 + 16.0, blk_y1, bz1, mat_b, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0)
+        m.add_detail_box(blk_x0, blk_y0, bz0, blk_x0 + 16.0, blk_y1, bz1, mat_b, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0, collide=True)
     # Fallen masonry rubble blocks beside broken wall
-    m.add_detail_box(392.0, -196.0, 0.0, 408.0, -176.0, 10.0, "budavar_soskut_stone", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
-    m.add_detail_box(354.0, -148.0, 0.0, 368.0, -132.0,  8.0, "duhoc_stone_wall",    visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+    m.add_detail_box(392.0, -196.0, 0.0, 408.0, -176.0, 10.0, "budavar_soskut_stone", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
+    m.add_detail_box(354.0, -148.0, 0.0, 368.0, -132.0,  8.0, "duhoc_stone_wall",    visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
 
     # 3. Heavy Timber Wall-Shoring Buttresses bracing Western Townhouse W1 (X[-764..-728], Y=-384 and Y=-184)
     for sy_b in (-384.0, -184.0):
         # Stone sole plate on sidewalk (Z=6..12) + vertical wall post (Z=12..116) + stepped timber raker brace!
-        m.add_detail_box(-756.0, sy_b - 6.0,  6.0, -724.0, sy_b + 6.0,  12.0, "budavar_soskut_stone", visible_faces=("px", "nx", "ny", "py", "pz"), tex_scale=32.0)
-        m.add_detail_box(-764.0, sy_b - 4.0, 12.0, -756.0, sy_b + 4.0, 116.0, "duhoc_wood_beam1", visible_faces=("px", "ny", "py", "pz"), tex_scale=32.0)
-        m.add_sloped_wedge(-756.0, sy_b - 4.0, 12.0, -728.0, sy_b + 4.0, 96.0, "-x", "duhoc_wood_beam1", mat_sides="duhoc_wood_beam1", detail=True)
+        m.add_detail_box(-756.0, sy_b - 6.0,  6.0, -724.0, sy_b + 6.0,  12.0, "budavar_soskut_stone", visible_faces=("px", "nx", "ny", "py", "pz"), tex_scale=32.0, collide=True)
+        m.add_detail_box(-764.0, sy_b - 4.0, 12.0, -756.0, sy_b + 4.0, 116.0, "duhoc_wood_beam1", visible_faces=("px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
+        m.add_sloped_wedge(-756.0, sy_b - 4.0, 12.0, -728.0, sy_b + 4.0, 96.0, "-x", "duhoc_wood_beam1", mat_sides="duhoc_wood_beam1", detail=True, collide=True)
 
     # 4. Street Vehicles, Crates & Ornate Buda Streetlamps on Stone Pedestal Bases
     m.add_misc_model("static_vehicle_german_kubelwagen", (456, 64, 0), (0, 255, 0))
-    m.add_box(408.0, -8.0, 0.0, 504.0, 136.0, 62.0, mat_all="clip", render=False, detail=True)
+    # 2-tier stepped vehicle clip (front hood & rear trunk Z=0..34 + center cabin Z=34..58) so players can jump onto Kübelwagen!
+    m.add_box(408.0, -8.0, 0.0, 504.0, 136.0, 34.0, mat_all="clip", render=False, detail=True)
+    m.add_box(414.0, 36.0, 34.0, 498.0, 92.0, 58.0, mat_all="clip", render=False, detail=True)
     m.add_misc_model("crate01", (-360, 160, 0), (0, 30, 0))
-    m.add_box(-384.0, 136.0, 0.0, -336.0, 184.0, 48.0, mat_all="clip", render=False, detail=True)
+    m.add_box(-384.0, 136.0, 0.0, -336.0, 184.0, 36.0, mat_all="clip", render=False, detail=True)
     m.add_misc_model("crate02", (516, -240, 0), (0, 5, 0))
-    m.add_box(492.0, -264.0, 0.0, 540.0, -216.0, 48.0, mat_all="clip", render=False, detail=True)
+    m.add_box(492.0, -264.0, 0.0, 540.0, -216.0, 36.0, mat_all="clip", render=False, detail=True)
 
     for ly_lamp in (240.0, -240.0):
         # Octagonal/stepped stone lamp plinth on curb edge

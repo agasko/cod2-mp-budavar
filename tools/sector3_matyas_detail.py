@@ -122,7 +122,7 @@ def _add_gothic_stained_window_x(
     m.add_detail_box(x_ext - 6.0, y0 - 6.0, z0 - 6.0, x_ext, y1 + 6.0, z0 - 2.0, TRIM, visible_faces=("nx", "ny", "py", "nz"), tex_scale=32.0, collide=False)
     m.add_sloped_wedge(x_ext - 6.0, y0 - 6.0, z0 - 2.0, x_ext, y1 + 6.0, z0 + 2.0, "+x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
     # Interior reveal sill liner strictly inside [x_ext..x_int, y0..y1, z0..z0+3]
-    m.add_detail_box(x_ext, y0, z0, x_int, y1, z0 + 3.0, TRIM, visible_faces=("nx", "px", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(x_ext, y0, z0, x_int, y1, z0 + 3.0, TRIM, visible_faces=("nx", "px", "pz"), tex_scale=32.0, collide=True)
 
     # Recessed Stained Glass Pane at center of 40u wall [x_mid-2..x_mid+2, y0..y1, z0+3..z1]
     m.add_box(x_mid - 2.0, y0, z0 + 3.0, x_mid + 2.0, y1, z1, mat_all="caulk", mats={"nx": mat_glass, "px": mat_glass}, tex_scale=96.0, unlit=True, detail=True)
@@ -166,7 +166,7 @@ def _add_gothic_stained_window_y(
     # Exterior sloped sill [y_ext..y_ext+6] + interior reveal sill liner [y_int..y_ext, z0..z0+3]
     m.add_detail_box(x0 - 8.0, y_ext, z0 - 6.0, x1 + 8.0, y_ext + 6.0, z0 - 2.0, TRIM, visible_faces=("nx", "px", "py", "nz"), tex_scale=32.0, collide=False)
     m.add_sloped_wedge(x0 - 8.0, y_ext, z0 - 2.0, x1 + 8.0, y_ext + 6.0, z0 + 2.0, "-y", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
-    m.add_detail_box(x0, y_int, z0, x1, y_ext, z0 + 3.0, TRIM, visible_faces=("ny", "py", "pz"), tex_scale=32.0, collide=False)
+    m.add_detail_box(x0, y_int, z0, x1, y_ext, z0 + 3.0, TRIM, visible_faces=("ny", "py", "pz"), tex_scale=32.0, collide=True)
 
     # Recessed Stained Glass Pane at center of wall
     m.add_box(x0, y_mid - 2.0, z0 + 3.0, x1, y_mid + 2.0, z1, mat_all="caulk", mats={"ny": mat_glass, "py": mat_glass}, tex_scale=96.0, unlit=True, detail=True)
@@ -195,9 +195,9 @@ def _add_clustered_gothic_pier(m: CoD2MapBuilder, cx: float, cy: float, z0: floa
     STONE = "budavar_soskut_stone"
     TRIM  = "mtl_caen_trim_church_int_01"
 
-    # 2-tier stepped octagonal-style stone plinth [z0..z0+14]
-    m.add_detail_box(cx - 20.0, cy - 20.0, z0, cx + 20.0, cy + 20.0, z0 + 8.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0)
-    m.add_detail_box(cx - 16.0, cy - 16.0, z0 + 8.0, cx + 16.0, cy + 16.0, z0 + 14.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+    # 2-tier stepped octagonal-style stone plinth [z0..z0+14] (colliding jumpable/steppable ledges!)
+    m.add_detail_box(cx - 22.0, cy - 22.0, z0, cx + 22.0, cy + 22.0, z0 + 8.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0, collide=True)
+    m.add_detail_box(cx - 18.0, cy - 18.0, z0 + 8.0, cx + 18.0, cy + 18.0, z0 + 14.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
     # Core square stone pier [z0+14 .. z1-20]
     m.add_detail_box(cx - 12.0, cy - 12.0, z0 + 14.0, cx + 12.0, cy + 12.0, z1 - 20.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale=64.0)
     # 4 Engaged Gothic Half-Colonnettes on N/S/E/W faces [z0+14 .. z1-20]
@@ -210,8 +210,8 @@ def _add_clustered_gothic_pier(m: CoD2MapBuilder, cx: float, cy: float, z0: floa
     m.add_detail_box(cx - 20.0, cy - 20.0, z1 - 10.0, cx + 20.0, cy + 20.0, z1, STONE, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
 
 
-def _add_gothic_oratory_balustrade_y(m: CoD2MapBuilder, x0: float, x1: float, y0: float, y1: float, z_floor: float, height: float = 38.0):
-    """Pierced Gothic stone tracery balustrade along Y for the Royal Oratory Gallery."""
+def _add_gothic_oratory_balustrade_y(m: CoD2MapBuilder, x0: float, x1: float, y0: float, y1: float, z_floor: float, height: float = 35.0):
+    """Pierced Gothic stone tracery balustrade along Y for the Royal Oratory Gallery (35u jumpable height!)."""
     TRIM = "mtl_caen_trim_ext_church_01"
     COL  = "mtl_caen_column_stone_01"
     STONE = "budavar_soskut_stone"
@@ -220,9 +220,9 @@ def _add_gothic_oratory_balustrade_y(m: CoD2MapBuilder, x0: float, x1: float, y0
     z_cap = z_floor + height - 6.0
     z_top = z_floor + height
 
-    m.add_detail_box(x0, y0, z_floor, x1, y1, z_pl, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0)
-    m.add_detail_box(x0, y0, z_pl, x1, y0 + 14.0, z_cap, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
-    m.add_detail_box(x0, y1 - 14.0, z_pl, x1, y1, z_cap, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
+    m.add_detail_box(x0, y0, z_floor, x1, y1, z_pl, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0, collide=True)
+    m.add_detail_box(x0, y0, z_pl, x1, y0 + 14.0, z_cap, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0, collide=True)
+    m.add_detail_box(x0, y1 - 14.0, z_pl, x1, y1, z_cap, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0, collide=True)
     iy0, iy1 = y0 + 14.0, y1 - 14.0
     m.add_detail_box(x0 + 1.0, iy0, z_cap - 5.0, x1 - 1.0, iy1, z_cap, TRIM, visible_faces=("nx", "px", "nz"), tex_scale=32.0, collide=False)
     n_bays = max(2, int(round((iy1 - iy0) / 28.0)))
@@ -230,7 +230,7 @@ def _add_gothic_oratory_balustrade_y(m: CoD2MapBuilder, x0: float, x1: float, y0
     for i in range(1, n_bays):
         cy = round(iy0 + i * bw, 1)
         m.add_detail_box(xm - 3.0, cy - 3.0, z_pl, xm + 3.0, cy + 3.0, z_cap - 5.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=False)
-    m.add_detail_box(x0 - 2.0, y0 - 2.0, z_cap, x1 + 2.0, y1 + 2.0, z_top, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
+    m.add_detail_box(x0 - 2.0, y0 - 2.0, z_cap, x1 + 2.0, y1 + 2.0, z_top, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0, collide=True)
     m.add_box(x0, y0, z_pl, x1, y1, z_cap, mat_all="clip_player", render=False, detail=True)
 
 
@@ -282,29 +282,29 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
 
     # --- 1C. EAST COURTYARD WALL [X=-360..-320, Y=560..1312, Z=64..288] ---
     # Ground Mária-kapu Portal opening at Y[784..912], Z[64..168] (128u wide x 104u high!)
-    # Upper Royal Oratory Combat Windows at Y[624..712] and Y[996..1084], Z[216..268] (40u crouch sill above Z=176 gallery!)
+    # Upper Royal Oratory Combat Windows at Y[624..712] and Y[996..1084], Z[210..268] (36u jumpable sill Z=212 above Z=176 gallery!)
     m.add_box(-360.0, 560.0, 64.0, -320.0, 784.0, 168.0, mat_all=WALL, mats={"nz": "caulk", "pz": "caulk", "nx": FRESCO}, tex_scale=96.0)
     m.add_box(-360.0, 912.0, 64.0, -320.0, 1312.0, 168.0, mat_all=WALL, mats={"nz": "caulk", "pz": "caulk", "nx": FRESCO}, tex_scale=96.0)
-    # Continuous mid-story belt wall [Y=560..1312, Z=168..216]
-    m.add_box(-360.0, 560.0, 168.0, -320.0, 1312.0, 216.0, mat_all=WALL, mats={"pz": "caulk", "nx": FRESCO}, tex_scale=96.0)
-    # Upper Oratory Window Band [Z=216..268] punctured at Y[624..712] & Y[996..1084]
+    # Continuous mid-story belt wall [Y=560..1312, Z=168..210]
+    m.add_box(-360.0, 560.0, 168.0, -320.0, 1312.0, 210.0, mat_all=WALL, mats={"pz": "caulk", "nx": FRESCO}, tex_scale=96.0)
+    # Upper Oratory Window Band [Z=210..268] punctured at Y[624..712] & Y[996..1084]
     for ey0, ey1 in ((560.0, 624.0), (712.0, 996.0), (1084.0, 1312.0)):
-        m.add_box(-360.0, ey0, 216.0, -320.0, ey1, 268.0, mat_all=WALL, mats={"nz": "caulk", "pz": "caulk", "nx": FRESCO}, tex_scale=96.0)
+        m.add_box(-360.0, ey0, 210.0, -320.0, ey1, 268.0, mat_all=WALL, mats={"nz": "caulk", "pz": "caulk", "nx": FRESCO}, tex_scale=96.0)
     # Continuous upper frieze band [Y=560..1312, Z=268..288]
     m.add_box(-360.0, 560.0, 268.0, -320.0, 1312.0, 288.0, mat_all=WALL, mats={"pz": "caulk", "nx": FRESCO}, tex_scale=96.0)
 
     # 3D Gothic Window Dressings around the 2 Playable East Royal Oratory Sniper Windows [X=-320]
     for oy0, oy1 in ((624.0, 712.0), (996.0, 1084.0)):
         om = 0.5 * (oy0 + oy1)
-        # Exterior protruding stone sill [X=-320..-314, Z=212..216] + 2 corbels
-        m.add_detail_box(-320.0, oy0 - 6.0, 212.0, -314.0, oy1 + 6.0, 216.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-        m.add_detail_box(-320.0, oy0 - 2.0, 206.0, -316.0, oy0 + 4.0, 212.0, STONE, visible_faces=("px", "ny", "py", "nz"), tex_scale=16.0, collide=False)
-        m.add_detail_box(-320.0, oy1 - 4.0, 206.0, -316.0, oy1 + 2.0, 212.0, STONE, visible_faces=("px", "ny", "py", "nz"), tex_scale=16.0, collide=False)
-        # Reveal sill liner inside combat opening [X=-360..-320, Z=216..218]
-        m.add_detail_box(-360.0, oy0, 216.0, -320.0, oy1, 218.0, TRIM, visible_faces=("nx", "px", "pz"), tex_scale=32.0, collide=False)
+        # Exterior protruding stone sill [X=-320..-314, Z=206..210] + 2 corbels [Z=200..206]
+        m.add_detail_box(-320.0, oy0 - 6.0, 206.0, -314.0, oy1 + 6.0, 210.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
+        m.add_detail_box(-320.0, oy0 - 2.0, 200.0, -316.0, oy0 + 4.0, 206.0, STONE, visible_faces=("px", "ny", "py", "nz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(-320.0, oy1 - 4.0, 200.0, -316.0, oy1 + 2.0, 206.0, STONE, visible_faces=("px", "ny", "py", "nz"), tex_scale=16.0, collide=False)
+        # Collidable reveal sill liner inside combat opening [X=-360..-320, Z=210..212 -> +36u above Z=176 gallery!]
+        m.add_detail_box(-360.0, oy0, 210.0, -320.0, oy1, 212.0, TRIM, visible_faces=("nx", "px", "pz"), tex_scale=32.0, collide=True)
         # Exterior jambs + pointed Gothic hood mold + keystone
-        m.add_detail_box(-320.0, oy0 - 5.0, 216.0, -317.0, oy0, 268.0, TRIM, visible_faces=("px", "ny", "py"), tex_scale=32.0, collide=False)
-        m.add_detail_box(-320.0, oy1, 216.0, -317.0, oy1 + 5.0, 268.0, TRIM, visible_faces=("px", "ny", "py"), tex_scale=32.0, collide=False)
+        m.add_detail_box(-320.0, oy0 - 5.0, 210.0, -317.0, oy0, 268.0, TRIM, visible_faces=("px", "ny", "py"), tex_scale=32.0, collide=False)
+        m.add_detail_box(-320.0, oy1, 210.0, -317.0, oy1 + 5.0, 268.0, TRIM, visible_faces=("px", "ny", "py"), tex_scale=32.0, collide=False)
         m.add_detail_box(-320.0, oy0 - 7.0, 268.0, -316.0, om - 5.0, 274.0, TRIM, visible_faces=("px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
         m.add_detail_box(-320.0, om + 5.0, 268.0, -316.0, oy1 + 7.0, 274.0, TRIM, visible_faces=("px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
         m.add_detail_box(-320.0, om - 5.0, 266.0, -314.0, om + 5.0, 278.0, STONE, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
@@ -318,10 +318,10 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     # Exterior Gothic South Vestry Steps [X=-490..-390, Y=432..560, Z=0..64] + Stepped Gothic Cheek Walls!
     m.add_stairs(-490.0, 432.0, -390.0, 560.0, 0.0, 64.0, "+y", ST_TOP, ST_RIS, WALL, step_height=8.0, nosing=2.0, caulk_sides=("nx", "px"))
     for ch_x0, ch_x1 in ((-506.0, -490.0), (-390.0, -374.0)):
-        m.add_detail_box(ch_x0, 428.0, 0.0, ch_x1, 492.0, 44.0, WALL, visible_faces=("nx", "px", "ny"), tex_scale=48.0)
-        m.add_sloped_wedge(ch_x0 - 2.0, 428.0, 44.0, ch_x1 + 2.0, 492.0, 52.0, "+y", TRIM, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0)
-        m.add_detail_box(ch_x0, 492.0, 0.0, ch_x1, 560.0, 76.0, WALL, visible_faces=("nx", "px", "ny"), tex_scale=48.0)
-        m.add_sloped_wedge(ch_x0 - 2.0, 492.0, 76.0, ch_x1 + 2.0, 560.0, 84.0, "+y", TRIM, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0)
+        m.add_detail_box(ch_x0, 428.0, 0.0, ch_x1, 492.0, 32.0, WALL, visible_faces=("nx", "px", "ny"), tex_scale=48.0, collide=True)
+        m.add_sloped_wedge(ch_x0 - 2.0, 428.0, 32.0, ch_x1 + 2.0, 492.0, 36.0, "+y", TRIM, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
+        m.add_detail_box(ch_x0, 492.0, 0.0, ch_x1, 560.0, 66.0, WALL, visible_faces=("nx", "px", "ny"), tex_scale=48.0, collide=True)
+        m.add_sloped_wedge(ch_x0 - 2.0, 492.0, 66.0, ch_x1 + 2.0, 560.0, 70.0, "+y", TRIM, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
     # South Vestry Stepped Gothic Portal Surround [Y=552..560, Z=64..196]
     m.add_detail_box(-500.0, 554.0, 64.0, -492.0, 560.0, 164.0, TRIM, visible_faces=("nx", "px", "ny"), tex_scale=32.0, collide=False)
     m.add_detail_box(-388.0, 554.0, 64.0, -380.0, 560.0, 164.0, TRIM, visible_faces=("nx", "px", "ny"), tex_scale=32.0, collide=False)
@@ -367,9 +367,11 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     # =========================================================================
     # 3. 12 MULTI-STAGE STEPPED GOTHIC BUTTRESSES & EXTERIOR WATER-TABLE PLINTHS
     # =========================================================================
-    # 5 East Courtyard Buttresses (X=-320 -> -286, strictly clear of Sector 2 North Curtain Y>=1308 & Benches X>=-256!)
+    # 5 East Courtyard Buttresses (X=-320 -> -286) + Colliding Stepped Buttress Base Plinths [X=-286..-278, Z=64..83]!
     for by in (588.0, 744.0, 952.0, 1116.0, 1284.0):
         _add_gothic_buttress(m, "px", -320.0, by, 64.0, 288.0, max_proj=34.0, half_w=15.0, with_pinnacle=True)
+        m.add_detail_box(-286.0, by - 16.0, 64.0, -278.0, by + 16.0, 80.0, ASHLAR, visible_faces=("px", "ny", "py"), tex_scale=48.0, collide=True)
+        m.add_sloped_wedge(-286.0, by - 16.0, 80.0, -278.0, by + 16.0, 83.0, "-x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
     # 4 West Buttresses (X=-992 -> -1020, inside player clip X=-1024!)
     for by in (604.0, 816.0, 1040.0, 1260.0):
         _add_gothic_buttress(m, "nx", -992.0, by, 64.0, 288.0, max_proj=28.0, half_w=14.0, with_pinnacle=True)
@@ -380,14 +382,14 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     for bx in (-752.0, -536.0):
         _add_gothic_buttress(m, "ny", 560.0, bx, 0.0, 288.0, max_proj=26.0, half_w=14.0, with_pinnacle=True)
 
-    # Exterior Base Plinths + Sloped Water-Table Drips between East Buttresses [Z=64..92]
+    # Colliding Jumpable Exterior Base Plinths + Sloped Water-Table Drips between East Buttresses [X=-320..-310, Z=64..86 -> +22u!]
     for py0, py1 in ((603.0, 729.0), (967.0, 1101.0), (1131.0, 1269.0)):
-        m.add_detail_box(-320.0, py0, 64.0, -315.0, py1, 86.0, ASHLAR, visible_faces=("px",), tex_scale=48.0, collide=False)
-        m.add_sloped_wedge(-320.0, py0, 86.0, -315.0, py1, 91.0, "-x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
-    # South Wall Base Plinth [Z=0..24] + Sloped Drip [Z=24..28] between South Buttresses
-    for px0, px1 in ((-988.0, -766.0), (-738.0, -550.0), (-372.0, -322.0)):
-        m.add_detail_box(px0, 555.0, 0.0, px1, 560.0, 24.0, ASHLAR, visible_faces=("ny",), tex_scale=48.0, collide=False)
-        m.add_sloped_wedge(px0, 555.0, 24.0, px1, 560.0, 28.0, "+y", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
+        m.add_detail_box(-320.0, py0, 64.0, -310.0, py1, 84.0, ASHLAR, visible_faces=("px",), tex_scale=48.0, collide=True)
+        m.add_sloped_wedge(-320.0, py0, 84.0, -310.0, py1, 86.0, "-x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
+    # Colliding Jumpable South Wall Base Plinth [Y=550..560, Z=0..22] + Sloped Drip [Z=22..24 -> +24u!] between South Buttresses
+    for px0, px1, v_sp in (((-988.0, -766.0, ("nx", "ny")), (-738.0, -550.0, ("ny",)), (-372.0, -322.0, ("nx", "px", "ny")))):
+        m.add_detail_box(px0, 550.0, 0.0, px1, 560.0, 22.0, ASHLAR, visible_faces=v_sp, tex_scale=48.0, collide=True)
+        m.add_sloped_wedge(px0, 550.0, 22.0, px1, 560.0, 24.0, "+y", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
     # Horizontal String-Course Molding across East bays [Z=174..180]
     for py0, py1 in ((603.0, 729.0), (967.0, 1101.0), (1131.0, 1269.0)):
         m.add_detail_box(-320.0, py0, 174.0, -316.0, py1, 180.0, TRIM, visible_faces=("px", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
@@ -429,14 +431,14 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
 
     # --- Raised 2-Step Northern Sanctuary, Carved High Altar & 3-Spire Gothic Reredos [Y=1160..1272] ---
     # Step 1 [Z=64..72] & Step 2 [Z=72..80] (8u rise -> smooth CoD2 climb!)
-    m.add_detail_box(-760.0, 1160.0, 64.0, -512.0, 1272.0, 72.0, FL_INT, visible_faces=("nx", "px", "ny", "pz"), tex_scale=64.0)
-    m.add_detail_box(-740.0, 1176.0, 72.0, -532.0, 1272.0, 80.0, FL_INT, visible_faces=("nx", "px", "ny", "pz"), tex_scale=64.0)
-    # High Altar Mensa Table [X=-696..-576, Y=1208..1250, Z=80..124] with overhanging marble slab
-    m.add_detail_box(-692.0, 1210.0, 80.0, -580.0, 1248.0, 118.0, "mtl_caen_church_altartablefront", visible_faces=("nx", "px", "ny", "py"), tex_scale=64.0)
-    m.add_detail_box(-698.0, 1206.0, 118.0, -574.0, 1252.0, 124.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
-    # Carved 3-Spire Gothic Reredos Retable behind High Altar [X=-690..-582, Y=1252..1268, Z=80..228]
-    m.add_detail_box(-690.0, 1252.0, 80.0, -582.0, 1268.0, 152.0, WOOD, visible_faces=("nx", "px", "ny", "pz"), tex_scale=48.0)
-    for rx, rh in ((-672.0, 198.0), (-636.0, 224.0), (-600.0, 198.0)):
+    m.add_detail_box(-760.0, 1160.0, 64.0, -512.0, 1272.0, 72.0, FL_INT, visible_faces=("nx", "px", "ny", "pz"), tex_scale=64.0, collide=True)
+    m.add_detail_box(-740.0, 1176.0, 72.0, -532.0, 1272.0, 80.0, FL_INT, visible_faces=("nx", "px", "ny", "pz"), tex_scale=64.0, collide=True)
+    # High Altar Mensa Table [X=-696..-576, Y=1208..1250, Z=80..116] (+36u jumpable marble slab above Z=80 Sanctuary!)
+    m.add_detail_box(-692.0, 1210.0, 80.0, -580.0, 1248.0, 110.0, "mtl_caen_church_altartablefront", visible_faces=("nx", "px", "ny", "py"), tex_scale=64.0, collide=True)
+    m.add_detail_box(-698.0, 1206.0, 110.0, -574.0, 1252.0, 116.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0, collide=True)
+    # Carved 3-Spire Gothic Reredos Retable behind High Altar [X=-686..-586, Y=1252..1268, Z=80..228] (leaves 34u side gaps to Z=123 apse sill!)
+    m.add_detail_box(-686.0, 1252.0, 80.0, -586.0, 1268.0, 152.0, WOOD, visible_faces=("nx", "px", "ny", "pz"), tex_scale=48.0, collide=True)
+    for rx, rh in ((-668.0, 198.0), (-636.0, 224.0), (-604.0, 198.0)):
         m.add_detail_box(rx - 12.0, 1254.0, 152.0, rx + 12.0, 1266.0, rh - 18.0, TRIM, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=False)
         m.add_detail_box(rx - 7.0, 1256.0, rh - 18.0, rx + 7.0, 1264.0, rh - 6.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
         m.add_detail_box(rx - 3.0, 1258.0, rh - 6.0, rx + 3.0, 1262.0, rh + 6.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
@@ -463,17 +465,17 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     for cx_b in (-728.0, -636.0, -524.0):
         m.add_detail_box(cx_b - 6.0, 672.0, 152.0, cx_b + 6.0, 688.0, 164.0, TRIM_I, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
 
-    # Pierced Gothic Stone Balustrade along the East Oratory Gallery [X=-488..-474, Y=688..1134, Z=176..214] (38u crouch cover!)
-    _add_gothic_oratory_balustrade_y(m, -488.0, -474.0, 688.0, 1134.0, 176.0, height=38.0)
-    # South Gallery Guard Balustrade [X=-782..-492, Y=674..686, Z=176..214]
-    m.add_detail_box(-742.0, 674.0, 176.0, -492.0, 686.0, 184.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0)
+    # Pierced Gothic Stone Balustrade along the East Oratory Gallery [X=-488..-474, Y=688..1134, Z=176..211] (35u jumpable!)
+    _add_gothic_oratory_balustrade_y(m, -488.0, -474.0, 688.0, 1134.0, 176.0, height=35.0)
+    # South Gallery Guard Balustrade [X=-744..-490, Y=672..688, Z=176..211] (35u jumpable!)
+    m.add_detail_box(-742.0, 674.0, 176.0, -492.0, 686.0, 184.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0, collide=True)
     for gx_c in range(-724, -504, 32):
-        m.add_detail_box(float(gx_c), 677.0, 184.0, float(gx_c + 6), 683.0, 208.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=False)
-    m.add_detail_box(-744.0, 672.0, 208.0, -490.0, 688.0, 214.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0)
-    m.add_box(-742.0, 674.0, 184.0, -492.0, 686.0, 208.0, mat_all="clip_player", render=False, detail=True)
-    # v1.4 anti-escape: clip the east-wall gallery sniper windows (bullets still pass)
+        m.add_detail_box(float(gx_c), 677.0, 184.0, float(gx_c + 6), 683.0, 205.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=False)
+    m.add_detail_box(-744.0, 672.0, 205.0, -490.0, 688.0, 211.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0, collide=True)
+    m.add_box(-742.0, 674.0, 176.0, -492.0, 686.0, 211.0, mat_all="clip_player", render=False, detail=True)
+    # Outer-edge anti-escape clip on east-wall gallery sniper windows (leaves 34u-deep inner sill X[-360..-326] jumpable!)
     for wy0, wy1 in ((624.0, 712.0), (996.0, 1084.0)):
-        m.add_box(-344.0, wy0, 216.0, -336.0, wy1, 268.0, mat_all="clip_player", render=False, detail=True)
+        m.add_box(-326.0, wy0, 212.0, -320.0, wy1, 268.0, mat_all="clip_player", render=False, detail=True)
 
     # Interior Warm Gothic Chandelier Lighting (suspended from ceiling at Z=288)
     m.add_chandelier_prop(-636.0,  860.0, 288.0, drop=44.0)

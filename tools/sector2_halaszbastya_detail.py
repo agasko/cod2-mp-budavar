@@ -34,18 +34,18 @@ def _add_pierced_balustrade_x(
     x0: float, x1: float,
     y_center: float,
     z_floor: float,
-    height: float = 42.0,
+    height: float = 36.0,
     half_thick: float = 8.0,
     mat_stone: str = "budavar_soskut_stone",
     mat_col: str = "mtl_caen_column_stone_01",
     mat_trim: str = "mtl_caen_trim_ext_church_01",
 ):
     """
-    Constructs a pierced Neo-Romanesque stone balustrade running along X (total height = 42u crouch cover):
+    Constructs a pierced Neo-Romanesque stone balustrade running along X (total height = 36u jumpable cover):
     - Bottom molded plinth rail (8u high)
     - Individual carved colonnettes (base + 6x6 shaft + cushion capital) every 24u + arched spandrel blocks
-    - Overhanging 2u-proud molded stone coping slab (6u high)
-    - Invisible player/bullet clip core so cover protection is 100% solid while sightlines pass between colonnettes!
+    - Overhanging 2u-proud molded stone coping slab (6u high, collide=True)
+    - Invisible player clip core strictly <= z_floor + height!
     """
     y0, y1 = y_center - half_thick, y_center + half_thick
     z_plinth = z_floor + 8.0
@@ -123,16 +123,17 @@ def _add_pierced_balustrade_x(
                     mat_stone, visible_faces=("nx", "ny", "py", "nz"), tex_scale=32.0, collide=False,
                 )
 
-    # 4. Overhanging 2u-proud top coping rail (z_cap_bot .. z_top)
+    # 4. Overhanging 2u-proud top coping rail (z_cap_bot .. z_top, collide=True)
     m.add_detail_box(
         x0 - 2.0, y0 - 2.0, z_cap_bot,
         x1 + 2.0, y1 + 2.0, z_top,
         mat_stone,
         visible_faces=("nx", "px", "ny", "py", "nz", "pz"),
         tex_scale_xy=(64.0, 32.0),
+        collide=True,
     )
 
-    # Smooth player collision core across balustrade height
+    # Smooth player collision core across balustrade height (never exceeds z_top)
     m.add_box(x0, y0, z_plinth, x1, y1, z_cap_bot, mat_all="clip_player", render=False, detail=True)
 
 
@@ -141,7 +142,7 @@ def _add_pierced_balustrade_y(
     x_center: float,
     y0: float, y1: float,
     z_floor: float,
-    height: float = 42.0,
+    height: float = 36.0,
     half_thick: float = 8.0,
     mat_stone: str = "budavar_soskut_stone",
     mat_col: str = "mtl_caen_column_stone_01",
@@ -186,7 +187,7 @@ def _add_pierced_balustrade_y(
     m.add_detail_box(
         x0 - 2.0, y0 - 2.0, z_cap_bot,
         x1 + 2.0, y1 + 2.0, z_top,
-        mat_stone, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 32.0),
+        mat_stone, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 32.0), collide=True,
     )
     m.add_box(x0, y0, z_plinth, x1, y1, z_cap_bot, mat_all="clip_player", render=False, detail=True)
 
@@ -482,10 +483,10 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
         m.add_detail_box(sx0 - 1.0, 539.0, 52.0, sx1 + 1.0, 544.0, 58.0, TRIM, visible_faces=("nx", "px", "ny", "nz"), tex_scale_xy=(64.0, 16.0), collide=False)
         m.add_detail_box(sx0 - 2.0, 536.0, 58.0, sx1 + 2.0, 544.0, 64.0, STONE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale_xy=(64.0, 32.0))
 
-    # Pierced Neo-Romanesque Balustrades along South Terrace Edge (Z = 64 .. 106 -> 42u crouch cover!):
-    _add_pierced_balustrade_x(m, -284.0, -196.0, 554.0, 64.0, height=42.0)
-    _add_pierced_balustrade_x(m, 68.0, 222.0, 554.0, 64.0, height=42.0)
-    _add_pierced_balustrade_x(m, 610.0, 788.0, 554.0, 64.0, height=42.0)
+    # Pierced Neo-Romanesque Balustrades along South Terrace Edge (Z = 64 .. 100 -> 36u jumpable cover!):
+    _add_pierced_balustrade_x(m, -284.0, -196.0, 554.0, 64.0, height=36.0)
+    _add_pierced_balustrade_x(m, 68.0, 222.0, 554.0, 64.0, height=36.0)
+    _add_pierced_balustrade_x(m, 610.0, 788.0, 554.0, 64.0, height=36.0)
 
     # =========================================================================
     # 2. CEREMONIAL 8m SCHULEK STAIRCASE & WESTERN SQUARE STAIRCASE (Z = 0 .. 64)
@@ -495,89 +496,89 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     m.add_stairs(256.0, 384.0, 404.0, 544.0, 0.0, 64.0, "+y", STAIR_TOP, STAIR_RISE, STONE, step_height=8.0, nosing=2.0, caulk_sides=("nx", "px"))
     m.add_stairs(428.0, 384.0, 576.0, 544.0, 0.0, 64.0, "+y", STAIR_TOP, STAIR_RISE, STONE, step_height=8.0, nosing=2.0, caulk_sides=("nx", "px"))
 
-    # Central Stepped Stone Spine dividing the Schulek Stairs [X=404..428, Y=380..544]
+    # Central Stepped Stone Spine dividing the Schulek Stairs [X=404..428, Y=380..544] (<=34u above treads, collide=True)
     for tier in range(4):
         ty0 = 384.0 + tier * 40.0
         ty1 = ty0 + 40.0
         tz_top = 34.0 + tier * 16.0
         vis_sp = ("nx", "px", "ny", "pz") if tier == 0 else ("nx", "px", "ny")
-        m.add_detail_box(404.0, ty0, 0.0, 428.0, ty1, tz_top, STONE, visible_faces=vis_sp, tex_scale=64.0)
+        m.add_detail_box(404.0, ty0, 0.0, 428.0, ty1, tz_top, STONE, visible_faces=vis_sp, tex_scale=64.0, collide=True)
         # Molded sloped coping cap on each stepped flight of the central spine
-        m.add_sloped_wedge(402.0, ty0 - 2.0, tz_top, 430.0, ty1, tz_top + 10.0, "+y", TRIM, mat_sides=STONE, mat_high_back=(STONE if tier == 3 else "caulk"), mat_bottom="caulk", tex_scale=48.0)
-    # Lantern pedestal finial at foot of central spine [X=400..432, Y=364..384, Z=0..56]
-    m.add_detail_box(400.0, 364.0, 0.0, 432.0, 384.0, 46.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
-    m.add_detail_box(398.0, 362.0, 46.0, 434.0, 386.0, 52.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
+        m.add_sloped_wedge(402.0, ty0 - 2.0, tz_top, 430.0, ty1, tz_top + 10.0, "+y", TRIM, mat_sides=STONE, mat_high_back=(STONE if tier == 3 else "caulk"), mat_bottom="caulk", tex_scale=48.0, collide=True)
+    # Lantern pedestal finial at foot of central spine [X=400..432, Y=364..384, Z=0..36] (36u jumpable from street!)
+    m.add_detail_box(400.0, 364.0, 0.0, 432.0, 384.0, 30.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0, collide=True)
+    m.add_detail_box(398.0, 362.0, 30.0, 434.0, 382.0, 36.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
 
-    # Flanking Stepped Neo-Romanesque Cheek Balustrades [West: X=220..256, East: X=576..612, Y=384..544]
+    # Flanking Stepped Neo-Romanesque Cheek Balustrades [West: X=220..256, East: X=576..612, Y=384..544] (<=34u above treads, collide=True!)
     for cx0, cx1, out_face in ((220.0, 256.0, "nx"), (576.0, 612.0, "px")):
         for tier in range(4):
             ty0 = 384.0 + tier * 40.0
             ty1 = ty0 + 40.0
-            tz_wall = 42.0 + tier * 16.0
+            tz_wall = 34.0 + tier * 16.0
             # Structural/detail stepped cheek block (py at Y=544 touches terrace -> caulk except above Z=64!)
-            m.add_detail_box(cx0, ty0, 0.0, cx1, ty1, min(tz_wall, 64.0), STONE, visible_faces=("nx", "px", "ny"), tex_scale=64.0)
+            m.add_detail_box(cx0, ty0, 0.0, cx1, ty1, min(tz_wall, 64.0), STONE, visible_faces=("nx", "px", "ny"), tex_scale=64.0, collide=True)
             if tz_wall > 64.0:
                 v_up = ("nx", "px", "ny", "py") if tier == 3 else ("nx", "px", "ny")
-                m.add_detail_box(cx0, ty0, 64.0, cx1, ty1, tz_wall, STONE, visible_faces=v_up, tex_scale=64.0)
+                m.add_detail_box(cx0, ty0, 64.0, cx1, ty1, tz_wall, STONE, visible_faces=v_up, tex_scale=64.0, collide=True)
             # Outer recessed blind-arch panel molding (proud 3u pilaster strips on outer face)
             px0, px1 = (cx0 - 3.0, cx0) if out_face == "nx" else (cx1, cx1 + 3.0)
             m.add_detail_box(px0, ty0 + 4.0, 8.0, px1, ty0 + 12.0, tz_wall - 4.0, TRIM, visible_faces=(out_face, "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
             # Overhanging 2u-proud sloped ramp coping on top of each stepped cheek tier!
-            m.add_sloped_wedge(cx0 - 2.0, ty0 - 2.0, tz_wall, cx1 + 2.0, ty1, tz_wall + 10.0, "+y", TRIM, mat_sides=STONE, mat_high_back=(STONE if tier == 3 else "caulk"), mat_bottom="caulk", tex_scale=48.0)
+            m.add_sloped_wedge(cx0 - 2.0, ty0 - 2.0, tz_wall, cx1 + 2.0, ty1, tz_wall + 10.0, "+y", TRIM, mat_sides=STONE, mat_high_back=(STONE if tier == 3 else "caulk"), mat_bottom="caulk", tex_scale=48.0, collide=True)
 
     # Twin Árpád-Age Magyar Chieftain Monuments at Foot of Schulek Staircase!
     _add_arpad_guard_monument(m, 238.0, 362.0, 0.0, STONE, TRIM, BRONZE)
     _add_arpad_guard_monument(m, 594.0, 362.0, 0.0, STONE, TRIM, BRONZE)
 
     # Raised Cut-Limestone Stair Apron & Individual Curbstones at Foot of Schulek Stairs [X=266..396 & 436..566, Y=362..380, Z=0..2]
-    m.add_detail_box(266.0, 362.0, 0.0, 396.0, 380.0, 2.0, FLOOR_EXT, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=64.0, collide=False)
-    m.add_detail_box(436.0, 362.0, 0.0, 566.0, 380.0, 2.0, FLOOR_EXT, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=64.0, collide=False)
+    m.add_detail_box(266.0, 362.0, 0.0, 396.0, 380.0, 2.0, FLOOR_EXT, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=64.0, collide=True)
+    m.add_detail_box(436.0, 362.0, 0.0, 566.0, 380.0, 2.0, FLOOR_EXT, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=64.0, collide=True)
     for k_base in (266.0, 436.0):
         for ki in range(5):
             kx0 = k_base + ki * 26.0
-            m.add_detail_box(kx0, 358.0, 0.0, kx0 + 24.0, 362.0, 3.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
+            m.add_detail_box(kx0, 358.0, 0.0, kx0 + 24.0, 362.0, 3.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
 
     # Western Square Staircase up to Szent István Courtyard [X=-192..+64, Y=416..544, Z=0..64]
     m.add_stairs(-192.0, 416.0, 64.0, 544.0, 0.0, 64.0, "+y", STAIR_TOP, STAIR_RISE, STONE, step_height=8.0, nosing=2.0, caulk_sides=("nx", "px"))
     # Cut curbstones along foot of Western Square Stairs [X=-188..60, Y=406..412, Z=0..3]
     for wki in range(10):
         wkx0 = -188.0 + wki * 25.0
-        m.add_detail_box(wkx0, 406.0, 0.0, wkx0 + 23.0, 412.0, 3.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
+        m.add_detail_box(wkx0, 406.0, 0.0, wkx0 + 23.0, 412.0, 3.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
 
-    # Stepped cheek walls + carved pyramidal newel posts for Western Square Stairs [X=-216..-192 & X=64..88]
+    # Stepped cheek walls + carved pyramidal newel posts for Western Square Stairs [X=-216..-192 & X=64..88] (<=36u, collide=True!)
     for wx0, wx1 in ((-216.0, -192.0), (64.0, 88.0)):
-        # Foot newel post [Y=400..421, cap Y=398..423, Z=0..56] -> strictly disjoint from sy0=424!
-        m.add_detail_box(wx0, 400.0, 0.0, wx1, 421.0, 44.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
-        m.add_detail_box(wx0 - 2.0, 398.0, 44.0, wx1 + 2.0, 423.0, 50.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
-        m.add_detail_box(wx0 + 3.0, 402.0, 50.0, wx1 - 3.0, 419.0, 56.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+        # Foot newel post [Y=400..421, cap Y=398..423, Z=0..36] -> strictly disjoint from sy0=424, jumpable 36u!
+        m.add_detail_box(wx0, 400.0, 0.0, wx1, 421.0, 26.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0, collide=True)
+        m.add_detail_box(wx0 - 2.0, 398.0, 26.0, wx1 + 2.0, 423.0, 31.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
+        m.add_detail_box(wx0 + 3.0, 402.0, 31.0, wx1 - 3.0, 419.0, 36.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
         # 3 stepped cheek segments [Y=424..544]
         for st_i in range(3):
             sy0 = 424.0 + st_i * 40.0
             sy1 = sy0 + 40.0
-            sz_top = 48.0 + st_i * 18.0
-            m.add_detail_box(wx0, sy0, 0.0, wx1, sy1, min(sz_top, 64.0), STONE, visible_faces=("nx", "px", "ny"), tex_scale=64.0)
+            sz_top = 36.0 + st_i * 18.0
+            m.add_detail_box(wx0, sy0, 0.0, wx1, sy1, min(sz_top, 64.0), STONE, visible_faces=("nx", "px", "ny"), tex_scale=64.0, collide=True)
             if sz_top > 64.0:
-                m.add_detail_box(wx0, sy0, 64.0, wx1, sy1, sz_top, STONE, visible_faces=("nx", "px", "ny", "py") if st_i == 2 else ("nx", "px", "ny"), tex_scale=64.0)
-            m.add_sloped_wedge(wx0 - 2.0, sy0, sz_top, wx1 + 2.0, sy1, sz_top + 8.0, "+y", TRIM, mat_sides=STONE, mat_high_back=(STONE if st_i == 2 else "caulk"), mat_bottom="caulk", tex_scale=48.0)
+                m.add_detail_box(wx0, sy0, 64.0, wx1, sy1, sz_top, STONE, visible_faces=("nx", "px", "ny", "py") if st_i == 2 else ("nx", "px", "ny"), tex_scale=64.0, collide=True)
+            m.add_sloped_wedge(wx0 - 2.0, sy0, sz_top, wx1 + 2.0, sy1, sz_top + 8.0, "+y", TRIM, mat_sides=STONE, mat_high_back=(STONE if st_i == 2 else "caulk"), mat_bottom="caulk", tex_scale=48.0, collide=True)
 
     # =========================================================================
     # 3. NEO-ROMANESQUE DOUBLE ARCADE CLOISTER ALONG DANUBE (X[792..960], Y[544..1056])
     # =========================================================================
-    # Structural East Danube Parapet [X=928..960, Y=544..1056, Z=64..106] (42u crouch cover looking at Parliament!)
-    m.add_box(928.0, 544.0, 64.0, 960.0, 1056.0, 106.0, mat_all=STONE, mats={"nz": "caulk"}, tex_scale=64.0)
+    # Structural East Danube Parapet [X=928..960, Y=544..1056, Z=64..100] (36u jumpable cover looking at Parliament!)
+    m.add_box(928.0, 544.0, 64.0, 960.0, 1056.0, 100.0, mat_all=STONE, mats={"nz": "caulk"}, tex_scale=64.0)
     # Molded overhanging inner/outer parapet coping ledge strictly outside [928..960] -> zero Z-fight!
-    m.add_detail_box(925.0, 546.0, 100.0, 928.0, 1054.0, 106.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
-    m.add_detail_box(960.0, 546.0, 100.0, 964.0, 1054.0, 106.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
-    # Exterior cliff-side Lombard blind-arch belt along X=960 [Z=56..64] + vertical pilaster strips [Z=68..98]
+    m.add_detail_box(925.0, 546.0, 94.0, 928.0, 1054.0, 100.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=True)
+    m.add_detail_box(960.0, 546.0, 94.0, 964.0, 1054.0, 100.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+    # Exterior cliff-side Lombard blind-arch belt along X=960 [Z=56..64] + vertical pilaster strips [Z=66..92]
     m.add_detail_box(960.0, 546.0, 56.0, 965.0, 1056.0, 64.0, TRIM, visible_faces=("px", "ny", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
     for cpy in range(556, 1045, 48):
-        m.add_detail_box(960.0, float(cpy - 4), 66.0, 963.0, float(cpy + 4), 98.0, ASHLAR, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
+        m.add_detail_box(960.0, float(cpy - 4), 66.0, 963.0, float(cpy + 4), 92.0, ASHLAR, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
 
     # 6 Paired Twin Neo-Romanesque Column Stations along Y = 556 .. 1044
     col_ys = [556.0, 654.0, 752.0, 850.0, 948.0, 1044.0]
     for cy in col_ys:
-        # Outer Danube paired twin colonnettes (standing on Z=106 parapet up to Z=168 impost)
-        _add_paired_cloister_column(m, 944.0, cy, 106.0, 168.0, STONE, COL, TRIM)
+        # Outer Danube paired twin colonnettes (standing on Z=100 parapet up to Z=168 impost)
+        _add_paired_cloister_column(m, 944.0, cy, 100.0, 168.0, STONE, COL, TRIM)
         # Inner Courtyard paired twin colonnettes (standing on Z=64 terrace up to Z=168 impost)
         _add_paired_cloister_column(m, 810.0, cy, 64.0, 168.0, STONE, COL, TRIM)
 
@@ -632,15 +633,15 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
         m.add_detail_box(976.0, gy_sp - 3.0, 200.0, 983.0, gy_sp + 3.0, 205.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
 
     # Walkable Upper Cloister Promenade Parapets (accessible straight from Main Tower 2nd Floor at Z=208!):
-    # East Crenellated Danube Parapet [X=936..960, Y=544..1056, Z=208..250] (42u crouch height!) + Merlons with sloped stone caps!
-    m.add_box(936.0, 544.0, 208.0, 960.0, 1056.0, 250.0, mat_all=STONE, mats={"nz": "caulk", "py": "caulk"}, tex_scale=64.0)
+    # East Crenellated Danube Parapet [X=936..960, Y=544..1056, Z=208..244] (36u jumpable height!) + Merlons with sloped stone caps!
+    m.add_box(936.0, 544.0, 208.0, 960.0, 1056.0, 244.0, mat_all=STONE, mats={"nz": "caulk", "py": "caulk"}, tex_scale=64.0)
     for my in range(568, 1036, 80):
-        m.add_detail_box(936.0, float(my), 250.0, 960.0, float(my + 36), 266.0, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
-        m.add_sloped_wedge(934.0, float(my - 2), 266.0, 962.0, float(my + 38), 272.0, "-x", TRIM, mat_sides=STONE, mat_high_back=STONE, mat_bottom="caulk", tex_scale=32.0)
-    # South End Pierced Balustrade closing the Upper Cloister Promenade [X=796..936, Y=544..560, Z=208..250]
-    _add_pierced_balustrade_x(m, 812.0, 934.0, 552.0, 208.0, height=42.0)
-    # West Courtyard-Facing Pierced Neo-Romanesque Balustrade along Upper Cloister Promenade [X=792..808, Y=560..1052, Z=208..250]
-    _add_pierced_balustrade_y(m, 800.0, 562.0, 1052.0, 208.0, height=42.0)
+        m.add_detail_box(936.0, float(my), 244.0, 960.0, float(my + 36), 260.0, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
+        m.add_sloped_wedge(934.0, float(my - 2), 260.0, 962.0, float(my + 38), 266.0, "-x", TRIM, mat_sides=STONE, mat_high_back=STONE, mat_bottom="caulk", tex_scale=32.0)
+    # South End Pierced Balustrade closing the Upper Cloister Promenade [X=796..936, Y=544..560, Z=208..244]
+    _add_pierced_balustrade_x(m, 812.0, 934.0, 552.0, 208.0, height=36.0)
+    # West Courtyard-Facing Pierced Neo-Romanesque Balustrade along Upper Cloister Promenade [X=792..808, Y=560..1052, Z=208..244]
+    _add_pierced_balustrade_y(m, 800.0, 562.0, 1052.0, 208.0, height=36.0)
 
     # Draped Wehrmacht Banner hanging from the Upper Cloister Balustrade facing Szent István Courtyard!
     _add_banner_with_3d_bracket_x(m, "nx", 792.0, 801.0, 116.0, 198.0, half_w=22.0)
@@ -650,25 +651,25 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     #    Footprint: X[576..960], Y[1056..1344], Ground Z=64..192, Upper Z=208..348, Spire Z=348..584
     # =========================================================================
     # --- 4A. Ground-Story Structural Hull (contentFlags = 0) with Recessed Embrasures & Portals ---
-    # North Wall [X=576..960, Y=1312..1344, Z=64..192] punctured with 2 arched lookout windows at X[648..712] & X[832..896], Z[112..172]
-    m.add_box(576.0, 1312.0, 64.0, 960.0, 1344.0, 112.0, mat_all=STONE, mats={"nz": "caulk"}, tex_scale=96.0)
+    # North Wall [X=576..960, Y=1312..1344, Z=64..192] punctured with 2 arched lookout windows at X[648..712] & X[832..896], Z[100..172] (36u jumpable sill!)
+    m.add_box(576.0, 1312.0, 64.0, 960.0, 1344.0, 98.0, mat_all=STONE, mats={"nz": "caulk"}, tex_scale=96.0)
     m.add_box(576.0, 1312.0, 172.0, 960.0, 1344.0, 192.0, mat_all=STONE, mats={"pz": "caulk"}, tex_scale=96.0)
-    m.add_box(576.0, 1312.0, 112.0, 648.0, 1344.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
-    m.add_box(712.0, 1312.0, 112.0, 832.0, 1344.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
-    m.add_box(896.0, 1312.0, 112.0, 960.0, 1344.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(576.0, 1312.0, 98.0, 648.0, 1344.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(712.0, 1312.0, 98.0, 832.0, 1344.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(896.0, 1312.0, 98.0, 960.0, 1344.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
 
-    # 3D Window Dressing inside the 2 North Embrasures (sill, jamb liners, central Romanesque colonnette, stepped lintel!)
+    # 3D Window Dressing inside the 2 North Embrasures (sill at Z=100, jamb liners, central Romanesque colonnette, stepped lintel!)
     for wx0, wx1 in ((648.0, 712.0), (832.0, 896.0)):
         wm = 0.5 * (wx0 + wx1)
-        # Exterior protruding stone sill [Y=1344..1349, Z=108..112] + corbels
-        m.add_detail_box(wx0 - 6.0, 1344.0, 108.0, wx1 + 6.0, 1349.0, 112.0, TRIM, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
-        m.add_detail_box(wx0 - 2.0, 1344.0, 102.0, wx0 + 4.0, 1348.0, 108.0, STONE, visible_faces=("nx", "px", "py", "nz"), tex_scale=16.0, collide=False)
-        m.add_detail_box(wx1 - 4.0, 1344.0, 102.0, wx1 + 2.0, 1348.0, 108.0, STONE, visible_faces=("nx", "px", "py", "nz"), tex_scale=16.0, collide=False)
-        # Reveal sill liner inside opening [Y=1314..1344, Z=112..114]
-        m.add_detail_box(wx0, 1314.0, 112.0, wx1, 1344.0, 114.0, TRIM, visible_faces=("ny", "py", "pz"), tex_scale=32.0, collide=False)
-        # Central dividing Romanesque colonnette inside opening [X=wm-4..wm+4, Y=1324..1332, Z=114..168]
-        m.add_detail_box(wm - 5.0, 1323.0, 114.0, wm + 5.0, 1333.0, 118.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-        m.add_detail_box(wm - 3.0, 1325.0, 118.0, wm + 3.0, 1331.0, 164.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=False)
+        # Exterior protruding stone sill [Y=1344..1349, Z=96..100] + corbels
+        m.add_detail_box(wx0 - 6.0, 1344.0, 96.0, wx1 + 6.0, 1349.0, 100.0, TRIM, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+        m.add_detail_box(wx0 - 2.0, 1344.0, 90.0, wx0 + 4.0, 1348.0, 96.0, STONE, visible_faces=("nx", "px", "py", "nz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(wx1 - 4.0, 1344.0, 90.0, wx1 + 2.0, 1348.0, 96.0, STONE, visible_faces=("nx", "px", "py", "nz"), tex_scale=16.0, collide=False)
+        # Collidable reveal sill slab inside opening [Y=1312..1344, Z=98..100] -> exact Z=100 (36u above Z=64 floor!)
+        m.add_detail_box(wx0, 1312.0, 98.0, wx1, 1344.0, 100.0, TRIM, visible_faces=("ny", "py", "pz"), tex_scale=32.0, collide=True)
+        # Central dividing Romanesque colonnette inside opening [X=wm-4..wm+4, Y=1324..1332, Z=100..168]
+        m.add_detail_box(wm - 5.0, 1323.0, 100.0, wm + 5.0, 1333.0, 104.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(wm - 3.0, 1325.0, 104.0, wm + 3.0, 1331.0, 164.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=False)
         m.add_detail_box(wm - 5.5, 1322.5, 164.0, wm + 5.5, 1333.5, 168.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=16.0, collide=False)
         # Twin arch tympanum bar inside top of opening [Z=168..172]
         m.add_detail_box(wx0, 1320.0, 168.0, wx1, 1336.0, 172.0, TRIM, visible_faces=("ny", "py", "nz"), tex_scale=32.0, collide=False)
@@ -677,18 +678,18 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
         m.add_detail_box(wm + 5.0, 1344.0, 172.0, wx1 + 6.0, 1348.0, 178.0, TRIM, visible_faces=("px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
         m.add_detail_box(wm - 5.0, 1344.0, 170.0, wm + 5.0, 1350.0, 181.0, ASHLAR, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
 
-    # East Wall [X=928..960, Y=1056..1312, Z=64..192] with Twin Panoramic Romanesque Arches at Y[1096..1168] & Y[1200..1272], Z[108..172]
-    m.add_box(928.0, 1056.0, 64.0, 960.0, 1312.0, 108.0, mat_all=STONE, mats={"nz": "caulk", "py": "caulk"}, tex_scale=96.0)
+    # East Wall [X=928..960, Y=1056..1312, Z=64..192] with Twin Panoramic Romanesque Arches at Y[1096..1168] & Y[1200..1272], Z[100..172] (36u jumpable sill!)
+    m.add_box(928.0, 1056.0, 64.0, 960.0, 1312.0, 100.0, mat_all=STONE, mats={"nz": "caulk", "py": "caulk"}, tex_scale=96.0)
     m.add_box(928.0, 1056.0, 172.0, 960.0, 1312.0, 192.0, mat_all=STONE, mats={"pz": "caulk", "py": "caulk"}, tex_scale=96.0)
-    m.add_box(928.0, 1056.0, 108.0, 960.0, 1096.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
-    m.add_box(928.0, 1272.0, 108.0, 960.0, 1312.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk", "py": "caulk"}, tex_scale=96.0)
-    # Central Carved Twin-Column Pier between the two East Panoramic Arches [X=930..958, Y=1168..1200, Z=108..172]
-    _add_paired_cloister_column(m, 944.0, 1184.0, 108.0, 172.0, STONE, COL, TRIM)
+    m.add_box(928.0, 1056.0, 100.0, 960.0, 1096.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(928.0, 1272.0, 100.0, 960.0, 1312.0, 172.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk", "py": "caulk"}, tex_scale=96.0)
+    # Central Carved Twin-Column Pier between the two East Panoramic Arches [X=930..958, Y=1168..1200, Z=100..172]
+    _add_paired_cloister_column(m, 944.0, 1184.0, 100.0, 172.0, STONE, COL, TRIM)
 
     # Exterior East Window Sills, Archivolts & Keystones on X=960 (strictly X >= 960 -> zero overlap!)
     for ey0, ey1 in ((1096.0, 1168.0), (1200.0, 1272.0)):
         em = 0.5 * (ey0 + ey1)
-        m.add_detail_box(960.0, ey0 - 4.0, 104.0, 965.0, ey1 + 4.0, 108.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+        m.add_detail_box(960.0, ey0 - 4.0, 96.0, 965.0, ey1 + 4.0, 100.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
         m.add_detail_box(960.0, ey0 - 4.0, 172.0, 964.0, em - 5.0, 178.0, TRIM, visible_faces=("px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
         m.add_detail_box(960.0, em + 5.0, 172.0, 964.0, ey1 + 4.0, 178.0, TRIM, visible_faces=("px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
         m.add_detail_box(960.0, em - 5.0, 170.0, 966.0, em + 5.0, 181.0, ASHLAR, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
@@ -727,11 +728,11 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     m.add_detail_box(576.0, 1214.0, 160.0, 608.0, 1224.0, 172.0, TRIM, visible_faces=("nx", "px", "ny", "nz"), tex_scale=32.0, collide=False)
 
     # Exterior Tower Base Plinths & Corner Pilasters (strictly between Z=64..190, split below Z=192 belt cornice!)
-    # West facade plinth [X=572..576, Y=1060..1114 and Y=1238..1340, Z=64..88] + sloped drip [Z=88..92]
-    m.add_detail_box(572.0, 1060.0, 64.0, 576.0, 1114.0, 88.0, ASHLAR, visible_faces=("nx", "ny"), tex_scale=48.0, collide=False)
-    m.add_sloped_wedge(572.0, 1060.0, 88.0, 576.0, 1114.0, 92.0, "+x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
-    m.add_detail_box(572.0, 1238.0, 64.0, 576.0, 1296.0, 88.0, ASHLAR, visible_faces=("nx", "py"), tex_scale=48.0, collide=False)
-    m.add_sloped_wedge(572.0, 1238.0, 88.0, 576.0, 1296.0, 92.0, "+x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
+    # West facade plinth [X=572..576, Y=1060..1114 and Y=1238..1296, Z=64..88] + sloped drip [Z=88..92] (collide=True)
+    m.add_detail_box(572.0, 1060.0, 64.0, 576.0, 1114.0, 88.0, ASHLAR, visible_faces=("nx", "ny"), tex_scale=48.0, collide=True)
+    m.add_sloped_wedge(572.0, 1060.0, 88.0, 576.0, 1114.0, 92.0, "+x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
+    m.add_detail_box(572.0, 1238.0, 64.0, 576.0, 1296.0, 88.0, ASHLAR, visible_faces=("nx", "py"), tex_scale=48.0, collide=True)
+    m.add_sloped_wedge(572.0, 1238.0, 88.0, 576.0, 1296.0, 92.0, "+x", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
 
     # Corner Buttress Pilasters on SW (X=576, Y=1056), NW (X=576, Y=1344), NE (X=960, Y=1344) [Z=92..192]
     m.add_detail_box(570.0, 1050.0, 64.0, 576.0, 1076.0, 192.0, ASHLAR, visible_faces=("nx", "ny", "py"), tex_scale=48.0, collide=False)
@@ -800,28 +801,25 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
         m.add_detail_box(float(dx_d), 1344.0, 193.0, float(dx_d + 10), 1349.0, 200.0, STONE, visible_faces=("nx", "px", "py", "nz"), tex_scale=16.0, collide=False)
 
     # --- 4D. Upper Panoramic Lookout Gallery (Z = 208 .. 348) & 12-Sided Conical Stone Spire (Z = 348 .. 584) ---
-    # Stairwell Safety Balustrade on 2nd Floor [X=608..824, Y=1234..1244, Z=208..246]
-    _add_pierced_balustrade_x(m, 644.0, 860.0, 1242.0, 208.0, height=38.0, half_thick=6.0)
-    m.add_box(648.0, 1236.0, 208.0, 864.0, 1248.0, 256.0, mat_all="clip_player", render=False, detail=True)
-    # v1.4 anti-escape: invisible player clips on top of outer merlons/parapets & curtain walls
-    m.add_box(936.0, 544.0, 250.0, 960.0, 1344.0, 328.0, mat_all="clip_player", render=False, detail=True)
-    m.add_box(576.0, 1320.0, 250.0, 936.0, 1344.0, 328.0, mat_all="clip_player", render=False, detail=True)
-    m.add_box(576.0, 1312.0, 112.0, 960.0, 1344.0, 172.0, mat_all="clip_player", render=False, detail=True)   # tower N windows
-    m.add_box(-284.0, 1308.0, 106.0, 576.0, 1344.0, 240.0, mat_all="clip_player", render=False, detail=True)  # curtain embrasures + top
+    # Stairwell Safety Balustrade on 2nd Floor [X=644..860, Y=1236..1248, Z=208..244] (36u jumpable height!)
+    _add_pierced_balustrade_x(m, 644.0, 860.0, 1242.0, 208.0, height=36.0, half_thick=6.0)
+    # Thin outer-face-only safety player clips at Y=1340..1344 (leaving 28u-deep Y=1312..1340 sills open to jump onto!)
+    m.add_box(576.0, 1340.0, 100.0, 960.0, 1344.0, 172.0, mat_all="clip_player", render=False, detail=True)   # tower N windows outer plane
+    m.add_box(-284.0, 1340.0, 100.0, 576.0, 1344.0, 240.0, mat_all="clip_player", render=False, detail=True)  # curtain embrasures outer plane
 
-    # Perimeter 42u Crouch-Cover Stone Parapets around Upper Lookout Gallery [Z=208..250]:
+    # Perimeter 36u Jumpable Stone Parapets around Upper Lookout Gallery [Z=208..244]:
     # Note: Leave South-East opening [X=816..936, Y=1056] open so players walk straight onto the Upper Cloister Promenade!
-    m.add_box(576.0, 1320.0, 208.0, 960.0, 1344.0, 250.0, mat_all=STONE, mats={"nz": "caulk"}, tex_scale=64.0)
-    m.add_box(936.0, 1056.0, 208.0, 960.0, 1320.0, 250.0, mat_all=STONE, mats={"nz": "caulk", "ny": "caulk", "py": "caulk"}, tex_scale=64.0)
-    m.add_box(576.0, 1056.0, 208.0, 600.0, 1320.0, 250.0, mat_all=STONE, mats={"nz": "caulk", "py": "caulk"}, tex_scale=64.0)
-    m.add_box(600.0, 1056.0, 208.0, 808.0, 1080.0, 250.0, mat_all=STONE, mats={"nz": "caulk", "nx": "caulk"}, tex_scale=64.0)
+    m.add_box(576.0, 1320.0, 208.0, 960.0, 1344.0, 244.0, mat_all=STONE, mats={"nz": "caulk"}, tex_scale=64.0)
+    m.add_box(936.0, 1056.0, 208.0, 960.0, 1320.0, 244.0, mat_all=STONE, mats={"nz": "caulk", "ny": "caulk", "py": "caulk"}, tex_scale=64.0)
+    m.add_box(576.0, 1056.0, 208.0, 600.0, 1320.0, 244.0, mat_all=STONE, mats={"nz": "caulk", "py": "caulk"}, tex_scale=64.0)
+    m.add_box(600.0, 1056.0, 208.0, 808.0, 1080.0, 244.0, mat_all=STONE, mats={"nz": "caulk", "nx": "caulk"}, tex_scale=64.0)
 
-    # Overhanging molded stone coping ledges on outside of Upper Gallery Parapets [Z=246..250]
-    m.add_detail_box(572.0, 1052.0, 245.0, 576.0, 1348.0, 250.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
-    m.add_detail_box(576.0, 1344.0, 245.0, 964.0, 1348.0, 250.0, TRIM, visible_faces=("px", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
-    m.add_detail_box(960.0, 1056.0, 245.0, 964.0, 1344.0, 250.0, TRIM, visible_faces=("px", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+    # Overhanging molded stone coping ledges on outside of Upper Gallery Parapets [Z=239..244]
+    m.add_detail_box(572.0, 1052.0, 239.0, 576.0, 1348.0, 244.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+    m.add_detail_box(576.0, 1344.0, 239.0, 964.0, 1348.0, 244.0, TRIM, visible_faces=("px", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+    m.add_detail_box(960.0, 1056.0, 239.0, 964.0, 1344.0, 244.0, TRIM, visible_faces=("px", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
 
-    # 12 Carved Neo-Romanesque Lookout Gallery Columns supporting the Conical Spire [Z=250..328]:
+    # 12 Carved Neo-Romanesque Lookout Gallery Columns supporting the Conical Spire [Z=244..328]:
     # 4 corner compound piers + 8 intermediate columns with bases, shafts & cushion capitals!
     gallery_cols = [
         (588.0, 1068.0), (678.0, 1068.0), (796.0, 1068.0), (948.0, 1068.0),  # South side (leaves 808..936 wide open to cloister!)
@@ -830,10 +828,10 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
         (588.0, 1244.0), (588.0, 1152.0),                                     # West side
     ]
     for gcx, gcy in gallery_cols:
-        # Base [Z=250..256]
-        m.add_detail_box(gcx - 10.0, gcy - 10.0, 250.0, gcx + 10.0, gcy + 10.0, 256.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
-        # Shaft [Z=256..318]
-        m.add_detail_box(gcx - 7.0, gcy - 7.0, 256.0, gcx + 7.0, gcy + 7.0, 318.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale_xy=(32.0, 64.0))
+        # Base [Z=244..250] resting flush on Z=244 parapet
+        m.add_detail_box(gcx - 10.0, gcy - 10.0, 244.0, gcx + 10.0, gcy + 10.0, 250.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+        # Shaft [Z=250..318]
+        m.add_detail_box(gcx - 7.0, gcy - 7.0, 250.0, gcx + 7.0, gcy + 7.0, 318.0, COL, visible_faces=("nx", "px", "ny", "py"), tex_scale_xy=(32.0, 64.0))
         # Cushion Capital & Abacus [Z=318..328] (pz touches Z=328 ring beam -> caulk!)
         m.add_detail_box(gcx - 11.0, gcy - 11.0, 318.0, gcx + 11.0, gcy + 11.0, 328.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
 
@@ -889,11 +887,11 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     # Western Conical Watch-Turret [X=80..184, Y=1268..1344, Z=64..384]
     # Note: Allied spawns at (32,1184) and (160,1184) are at Y=1184 -> 84u clear of Y=1268!
     m.add_box(80.0, 1268.0, 64.0, 184.0, 1344.0, 196.0, mat_all=STONE, mats={"nz": "caulk"}, tex_scale=96.0)
-    # Turret base plinth + sloped drip [Z=64..92]
-    m.add_detail_box(76.0, 1264.0, 64.0, 188.0, 1268.0, 88.0, ASHLAR, visible_faces=("nx", "px", "ny"), tex_scale=48.0, collide=False)
-    m.add_sloped_wedge(76.0, 1264.0, 88.0, 188.0, 1268.0, 92.0, "-y", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
-    m.add_detail_box(76.0, 1268.0, 64.0, 80.0, 1304.0, 88.0, ASHLAR, visible_faces=("nx", "py"), tex_scale=48.0, collide=False)
-    m.add_detail_box(184.0, 1268.0, 64.0, 188.0, 1304.0, 88.0, ASHLAR, visible_faces=("px", "py"), tex_scale=48.0, collide=False)
+    # Turret base plinth + sloped drip [Z=64..92] (collide=True)
+    m.add_detail_box(76.0, 1264.0, 64.0, 188.0, 1268.0, 88.0, ASHLAR, visible_faces=("nx", "px", "ny"), tex_scale=48.0, collide=True)
+    m.add_sloped_wedge(76.0, 1264.0, 88.0, 188.0, 1268.0, 92.0, "-y", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
+    m.add_detail_box(76.0, 1268.0, 64.0, 80.0, 1304.0, 88.0, ASHLAR, visible_faces=("nx", "py"), tex_scale=48.0, collide=True)
+    m.add_detail_box(184.0, 1268.0, 64.0, 188.0, 1304.0, 88.0, ASHLAR, visible_faces=("px", "py"), tex_scale=48.0, collide=True)
     # Recessed narrow Romanesque slit window on South turret face [X=122..142, Z=116..164]
     m.add_detail_box(118.0, 1264.0, 112.0, 146.0, 1268.0, 116.0, TRIM, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=16.0, collide=False)
     m.add_detail_box(122.0, 1266.0, 116.0, 142.0, 1268.0, 164.0, "mtl_black_window", visible_faces=("ny",), tex_scale=32.0, collide=False)
@@ -906,34 +904,34 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     m.add_detail_box(130.0, 1304.0, 374.0, 134.0, 1308.0, 396.0, "duhoc_metal_bunkertrim", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
 
     # Northern Bastion Curtain Wall West of Turret [X=-284..80, Y=1308..1344, Z=64..168] & East of Turret [X=184..576, Y=1308..1344, Z=64..168]
-    # Punctured with arched lookout embrasures (sill at Z=106 -> 42u crouch cover looking North toward Margaret Bridge!)
+    # Punctured with arched lookout embrasures (sill at Z=100 -> 36u jumpable cover looking North toward Margaret Bridge!)
     # West Curtain [X=-284..80]: embrasures at X[-216..-156] and X[-64..-4]
-    m.add_box(-284.0, 1308.0, 64.0, 80.0, 1344.0, 106.0, mat_all=STONE, mats={"nz": "caulk", "px": "caulk"}, tex_scale=96.0)
+    m.add_box(-284.0, 1308.0, 64.0, 80.0, 1344.0, 100.0, mat_all=STONE, mats={"nz": "caulk", "px": "caulk"}, tex_scale=96.0)
     m.add_box(-284.0, 1308.0, 152.0, 80.0, 1344.0, 168.0, mat_all=STONE, mats={"px": "caulk"}, tex_scale=96.0)
-    m.add_box(-284.0, 1308.0, 106.0, -216.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
-    m.add_box(-156.0, 1308.0, 106.0, -64.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
-    m.add_box(-4.0, 1308.0, 106.0, 80.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk", "px": "caulk"}, tex_scale=96.0)
+    m.add_box(-284.0, 1308.0, 100.0, -216.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(-156.0, 1308.0, 100.0, -64.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(-4.0, 1308.0, 100.0, 80.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk", "px": "caulk"}, tex_scale=96.0)
 
     # East Curtain [X=184..576]: embrasures at X[248..308], X[368..428], X[480..532]
-    m.add_box(184.0, 1308.0, 64.0, 576.0, 1344.0, 106.0, mat_all=STONE, mats={"nz": "caulk", "nx": "caulk", "px": "caulk"}, tex_scale=96.0)
+    m.add_box(184.0, 1308.0, 64.0, 576.0, 1344.0, 100.0, mat_all=STONE, mats={"nz": "caulk", "nx": "caulk", "px": "caulk"}, tex_scale=96.0)
     m.add_box(184.0, 1308.0, 152.0, 576.0, 1344.0, 168.0, mat_all=STONE, mats={"nx": "caulk", "px": "caulk"}, tex_scale=96.0)
-    m.add_box(184.0, 1308.0, 106.0, 248.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk", "nx": "caulk"}, tex_scale=96.0)
-    m.add_box(308.0, 1308.0, 106.0, 368.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
-    m.add_box(428.0, 1308.0, 106.0, 480.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
-    m.add_box(532.0, 1308.0, 106.0, 576.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk", "px": "caulk"}, tex_scale=96.0)
+    m.add_box(184.0, 1308.0, 100.0, 248.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk", "nx": "caulk"}, tex_scale=96.0)
+    m.add_box(308.0, 1308.0, 100.0, 368.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(428.0, 1308.0, 100.0, 480.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk"}, tex_scale=96.0)
+    m.add_box(532.0, 1308.0, 100.0, 576.0, 1344.0, 152.0, mat_all=STONE, mats={"nz": "caulk", "pz": "caulk", "px": "caulk"}, tex_scale=96.0)
 
     # Embrasure Sills, Stepped Haunches & Keystones + Crenellated Merlons along Both North Curtains!
     for ex0, ex1 in ((-216.0, -156.0), (-64.0, -4.0), (248.0, 308.0), (368.0, 428.0), (480.0, 532.0)):
         em_x = 0.5 * (ex0 + ex1)
-        m.add_detail_box(ex0 - 4.0, 1303.0, 102.0, ex1 + 4.0, 1308.0, 106.0, TRIM, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=False)
+        m.add_detail_box(ex0 - 4.0, 1303.0, 96.0, ex1 + 4.0, 1308.0, 100.0, TRIM, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale_xy=(64.0, 16.0), collide=True)
         m.add_detail_box(ex0, 1308.0, 144.0, ex0 + 10.0, 1344.0, 152.0, TRIM, visible_faces=("px", "ny", "py", "nz"), tex_scale=32.0, collide=False)
         m.add_detail_box(ex1 - 10.0, 1308.0, 144.0, ex1, 1344.0, 152.0, TRIM, visible_faces=("nx", "ny", "py", "nz"), tex_scale=32.0, collide=False)
         m.add_detail_box(em_x - 5.0, 1303.0, 150.0, em_x + 5.0, 1308.0, 162.0, ASHLAR, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
 
     for seg_x0, seg_x1 in ((-284.0, 76.0), (188.0, 572.0)):
-        # South-facing base plinth [Y=1304..1308, Z=64..84] + sloped drip [Z=84..88]
-        m.add_detail_box(seg_x0, 1304.0, 64.0, seg_x1, 1308.0, 84.0, ASHLAR, visible_faces=("nx", "px", "ny"), tex_scale=48.0, collide=False)
-        m.add_sloped_wedge(seg_x0, 1304.0, 84.0, seg_x1, 1308.0, 88.0, "-y", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=False)
+        # South-facing base plinth [Y=1304..1308, Z=64..84] + sloped drip [Z=84..88] (collide=True)
+        m.add_detail_box(seg_x0, 1304.0, 64.0, seg_x1, 1308.0, 84.0, ASHLAR, visible_faces=("nx", "px", "ny"), tex_scale=48.0, collide=True)
+        m.add_sloped_wedge(seg_x0, 1304.0, 84.0, seg_x1, 1308.0, 88.0, "-y", STONE, mat_sides=STONE, mat_high_back="caulk", mat_bottom="caulk", tex_scale=32.0, collide=True)
         # Overhanging cornice [Z=168..174] + Crenellated Merlons [Z=174..192] with sloped caps!
         m.add_detail_box(seg_x0, 1304.0, 168.0, seg_x1, 1348.0, 174.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale_xy=(64.0, 16.0))
         for mx in range(int(seg_x0) + 12, int(seg_x1) - 44, 68):
@@ -954,18 +952,18 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     # =========================================================================
     MCX, MCY = 220.0, 888.0
 
-    # Tier 1: Two-stepped carved Sóskút limestone podium [Z=64..72 and Z=72..80]
+    # Tier 1: Two-stepped carved Sóskút limestone podium [Z=64..72 and Z=72..80] (collide=True!)
     # Step 1 [X=132..308, Y=792..984, Z=64..72] (8u step -> players smoothly walk right onto Step 1 & Step 2!)
-    m.add_detail_box(132.0, 792.0, 64.0, 308.0, 984.0, 72.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=64.0)
+    m.add_detail_box(132.0, 792.0, 64.0, 308.0, 984.0, 72.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=64.0, collide=True)
     # Step 2 [X=148..292, Y=808..968, Z=72..80]
-    m.add_detail_box(148.0, 808.0, 72.0, 292.0, 968.0, 80.0, ASHLAR, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=64.0)
+    m.add_detail_box(148.0, 808.0, 72.0, 292.0, 968.0, 80.0, ASHLAR, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=64.0, collide=True)
 
-    # Dedicated Bomb Site A Tactical Planting Ledge on East face [X=284..312, Y=856..920, Z=80..108] (inside bombzone X>=288!)
-    m.add_detail_box(284.0, 856.0, 72.0, 312.0, 920.0, 106.0, ASHLAR, visible_faces=("px", "ny", "py", "pz"), tex_scale=48.0)
-    m.add_detail_box(284.0, 854.0, 106.0, 314.0, 922.0, 110.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
+    # Dedicated Bomb Site A Tactical Planting Ledge on East face [X=284..314, Y=854..922, Z=72..112] (32u above Step 2, 36u below Z=148 cornice!)
+    m.add_detail_box(284.0, 856.0, 72.0, 312.0, 920.0, 108.0, ASHLAR, visible_faces=("px", "ny", "py"), tex_scale=48.0, collide=True)
+    m.add_detail_box(284.0, 854.0, 108.0, 314.0, 922.0, 112.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
 
     # Tier 2: Neo-Romanesque Relief Pedestal [X=164..276, Y=824..952, Z=80..136]
-    m.add_detail_box(164.0, 824.0, 80.0, 276.0, 952.0, 136.0, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
+    m.add_detail_box(164.0, 824.0, 80.0, 276.0, 952.0, 136.0, STONE, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0, collide=True)
     # 4 Corner Engaged Colonnettes on Pedestal (strictly outside [164..276, 824..952])
     for pcx, pcy, vfx, vfy in (
         (160.0, 820.0, "nx", "ny"),
@@ -982,7 +980,7 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     add_relief_panel(m, "ny", 824.0, 182.0, 258.0, 90.0, 126.0)
     add_relief_panel(m, "py", 952.0, 182.0, 258.0, 90.0, 126.0)
     add_relief_panel(m, "nx", 164.0, 852.0, 924.0, 90.0, 126.0)
-    # Moulded frames around each relief (3.5u proud, back faces caulked against the pedestal)
+    # Moulded frames around each relief (3.5u proud, back faces caulked against the pedestal, collide=True)
     for face, fixed, a0, a1 in (("ny", 824.0, 182.0, 258.0), ("py", 952.0, 182.0, 258.0), ("nx", 164.0, 852.0, 924.0)):
         out = {"ny": -3.5, "py": 3.5, "nx": -3.5}[face]
         f0, f1 = min(fixed, fixed + out), max(fixed, fixed + out)
@@ -992,15 +990,15 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
                                         (a0 - 4.0, a0, 90.0, 126.0, ("nz", "pz")), (a1, a1 + 4.0, 90.0, 126.0, ("nz", "pz"))):
             vis = tuple(f for f in all_f if f != back and f not in drop)
             if face == "nx":
-                m.add_detail_box(f0, u0, z0, f1, u1, z1, TRIM, visible_faces=vis, tex_scale=16.0, collide=False)
+                m.add_detail_box(f0, u0, z0, f1, u1, z1, TRIM, visible_faces=vis, tex_scale=16.0, collide=True)
             else:
-                m.add_detail_box(u0, f0, z0, u1, f1, z1, TRIM, visible_faces=vis, tex_scale=16.0, collide=False)
+                m.add_detail_box(u0, f0, z0, u1, f1, z1, TRIM, visible_faces=vis, tex_scale=16.0, collide=True)
 
-    # Overhanging 2-Tier Pedestal Cornice [Z=136..148]
-    m.add_detail_box(158.0, 818.0, 136.0, 282.0, 958.0, 142.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0)
-    m.add_detail_box(154.0, 814.0, 142.0, 286.0, 962.0, 148.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
-    # v1.4 anti-exploit: invisible player clip hull around the upper statue tiers (no camping on the horse)
-    m.add_box(154.0, 814.0, 110.0, 286.0, 962.0, 320.0, mat_all="clip_player", render=False, detail=True)
+    # Overhanging 2-Tier Pedestal Cornice [Z=136..148] (18u overhanging rim around [172..268, 832..944], collide=True!)
+    m.add_detail_box(158.0, 818.0, 136.0, 282.0, 958.0, 142.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0, collide=True)
+    m.add_detail_box(154.0, 814.0, 142.0, 286.0, 962.0, 148.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
+    # Tight anti-horse player clip hull around upper Tier-3/horse core (leaves Z=148 overhanging cornice rim & Z=112 altar jumpable!)
+    m.add_box(172.0, 832.0, 148.0, 268.0, 944.0, 320.0, mat_all="clip_player", render=False, detail=True)
 
     # Tier 3: Upper Sculpted Limestone Plinth [X=180..260, Y=836..940, Z=148..194] + Bronze Base Cap [Z=194..200]
     m.add_detail_box(180.0, 836.0, 148.0, 260.0, 940.0, 194.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0)
@@ -1021,30 +1019,31 @@ def build_sector_2_halaszbastya(m: CoD2MapBuilder):
     # =========================================================================
     # Carved Neo-Romanesque Limestone Courtyard Benches along West Edge (clear of church buttresses X>=-288!)
     for by_bench in (704.0, 992.0):
-        # Bench seat [X=-256..-228, Y=by-28..by+28, Z=80..85] on 2 carved lion-paw supports [Z=64..80] + backrest [Z=85..106]
-        m.add_detail_box(-252.0, by_bench - 24.0, 64.0, -232.0, by_bench - 16.0, 80.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
-        m.add_detail_box(-252.0, by_bench + 16.0, 64.0, -232.0, by_bench + 24.0, 80.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0)
-        m.add_detail_box(-256.0, by_bench - 28.0, 80.0, -226.0, by_bench + 28.0, 85.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
-        m.add_detail_box(-256.0, by_bench - 26.0, 85.0, -250.0, by_bench + 26.0, 106.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
+        # Bench seat [X=-256..-226, Y=by-28..by+28, Z=80..85] on 2 carved lion-paw supports [Z=64..80] + backrest [Z=85..106] (collide=True!)
+        m.add_detail_box(-252.0, by_bench - 24.0, 64.0, -232.0, by_bench - 16.0, 80.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=True)
+        m.add_detail_box(-252.0, by_bench + 16.0, 64.0, -232.0, by_bench + 24.0, 80.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=True)
+        m.add_detail_box(-256.0, by_bench - 28.0, 80.0, -226.0, by_bench + 28.0, 85.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
+        m.add_detail_box(-256.0, by_bench - 26.0, 85.0, -250.0, by_bench + 26.0, 106.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=True)
 
-    # Crashed Civilian Coupe (west courtyard tactical cover at (-144, 1072, 64), verified core-MP XModel!)
+    # Crashed Civilian Coupe (west courtyard tactical cover at (-144, 1072, 64), 2-tier stepped vehicle clip: hood/trunk Z=64..96 + roof Z=96..114!)
     m.add_misc_model("civiliancar_damaged_blue", (-144, 1072, 64), (0, 32, 0))
-    m.add_box(-184.0, 1028.0, 64.0, -104.0, 1116.0, 114.0, mat_all="clip", render=False, detail=True)
+    m.add_box(-184.0, 1028.0, 64.0, -104.0, 1116.0, 96.0, mat_all="clip", render=False, detail=True)
+    m.add_box(-160.0, 1052.0, 96.0, -128.0, 1092.0, 114.0, mat_all="clip", render=False, detail=True)
 
-    # WWII Sandbag Firing Position & Timber-Braced Ammo Crate Stack East of Statue (defending/attacking Bomb A!)
+    # WWII Sandbag Firing Position & Timber-Braced Ammo Crate Stack East of Statue (defending/attacking Bomb A, Z=64..100 -> 36u jumpable!)
     m.add_misc_model("military_sandbag_curvedsection", (432, 736, 64), (0, 270, 0))
-    m.add_box(408.0, 712.0, 64.0, 468.0, 768.0, 106.0, mat_all="clip", render=False, detail=True)
+    m.add_box(408.0, 712.0, 64.0, 468.0, 768.0, 100.0, mat_all="clip", render=False, detail=True)
 
-    # Custom 3D Timber-Framed Supply Crate Cover #1 [West of Statue: X=64..108, Y=864..908, Z=64..108 -> 44u crouch cover!]
-    m.add_detail_box(64.0, 864.0, 64.0, 108.0, 908.0, 108.0, "dawnville2_wood_boards01", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0)
+    # Custom 3D Timber-Framed Supply Crate Cover #1 [West of Statue: X=64..108, Y=864..908, Z=64..100 -> 36u jumpable cover!]
+    m.add_detail_box(64.0, 864.0, 64.0, 108.0, 908.0, 100.0, "dawnville2_wood_boards01", visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=48.0, collide=True)
     # Corner battens on crate #1
     for cx_b, vfx in ((62.0, "nx"), (108.0, "px")):
-        m.add_detail_box(cx_b, 864.0, 64.0, cx_b + 2.0, 870.0, 108.0, WOOD, visible_faces=(vfx, "ny", "py", "pz"), tex_scale=16.0, collide=False)
-        m.add_detail_box(cx_b, 902.0, 64.0, cx_b + 2.0, 908.0, 108.0, WOOD, visible_faces=(vfx, "ny", "py", "pz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(cx_b, 864.0, 64.0, cx_b + 2.0, 870.0, 100.0, WOOD, visible_faces=(vfx, "ny", "py", "pz"), tex_scale=16.0, collide=False)
+        m.add_detail_box(cx_b, 902.0, 64.0, cx_b + 2.0, 908.0, 100.0, WOOD, visible_faces=(vfx, "ny", "py", "pz"), tex_scale=16.0, collide=False)
 
-    # Supply Crate Cover #2 [NE of Bombzone A: X=424..468, Y=936..980, Z=64..110]
+    # Supply Crate Cover #2 [NE of Bombzone A: X=422..470, Y=934..982, Z=64..100 -> 36u jumpable!]
     m.add_misc_model("crate02", (446, 958, 64), (0, 80, 0))
-    m.add_box(422.0, 934.0, 64.0, 470.0, 982.0, 112.0, mat_all="clip", render=False, detail=True)
+    m.add_box(422.0, 934.0, 64.0, 470.0, 982.0, 100.0, mat_all="clip", render=False, detail=True)
 
     # Ornate Cast-Iron Streetlamps on Carved Stone Plinths flanking the Staircase Tops!
     for lx_lamp in (84.0, 560.0):
