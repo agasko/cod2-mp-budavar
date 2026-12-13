@@ -2219,6 +2219,12 @@ class CoD2MapBuilder:
                     lines.append(f'"{k}" "{v}"')
             for sbi, sb in enumerate(sbrushes):
                 emit_brush(sb, sbi)
+            if "origin" in skv:
+                ox_, oy_, oz_ = (float(v) for v in skv["origin"].split())
+                emit_brush(ConvexBrush(
+                    mins=(ox_ - 8.0, oy_ - 8.0, oz_ - 8.0), maxs=(ox_ + 8.0, oy_ + 8.0, oz_ + 8.0),
+                    materials={k: "origin" for k in ("nx", "px", "ny", "py", "nz", "pz")},
+                ), len(sbrushes))
             lines.append("}")
             ent_num += 1
 
@@ -2563,12 +2569,31 @@ class CoD2MapBuilder:
 
         submodel_brush_ranges = []
         cur_brush_idx = num_world_brushes
-        for _, sbrushes in self.submodels:
+        for skv, sbrushes in self.submodels:
             first_b = cur_brush_idx
+            # KB III.7 (OpenIW2 brush-model positions): inline model geometry is LOCAL to the entity origin.
+            o = [float(v) for v in skv.get("origin", "0 0 0").split()]
+            local_brushes = []
             for sb in sbrushes:
-                append_brush_record(sb)
+                lb = ConvexBrush(
+                    mins=tuple(sb.mins[k] - o[k] for k in range(3)),
+                    maxs=tuple(sb.maxs[k] - o[k] for k in range(3)),
+                    materials=dict(sb.materials),
+                    bevel_planes=[(n, d - (n[0] * o[0] + n[1] * o[1] + n[2] * o[2]), mname)
+                                  for n, d, mname in sb.bevel_planes],
+                    is_detail=sb.is_detail,
+                    non_colliding=sb.non_colliding,
+                    sector_id=sb.sector_id,
+                )
+                local_brushes.append(lb)
+            sv_mins, sv_maxs = all_world_mins.copy(), all_world_maxs.copy()
+            for lb in local_brushes:
+                append_brush_record(lb)
                 cur_brush_idx += 1
-            submodel_brush_ranges.append((first_b, len(sbrushes), sbrushes[0].mins, sbrushes[0].maxs))
+            all_world_mins, all_world_maxs = sv_mins, sv_maxs  # local trigger boxes must not affect world bounds
+            smn = tuple(min(lb.mins[k] for lb in local_brushes) for k in range(3))
+            smx = tuple(max(lb.maxs[k] for lb in local_brushes) for k in range(3))
+            submodel_brush_ranges.append((first_b, len(sbrushes), smn, smx))
 
         # 5. Spatial BSP Tree (LUMP_NODES, LUMP_LEAFS, LUMP_LEAFBRUSHES, LUMP_LEAFSURFACES)
         # Outer 6 skybox planes separate inside world (cellNum=0, cluster=0) from outside void (cellNum=-1, cluster=-1)

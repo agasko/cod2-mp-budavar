@@ -93,3 +93,12 @@ Ez a dokumentum rögzíti a `mp_budavar` (`zzz_mp_budavar.iwd`) valós CoD2 1.3 
 - Domborművek: generált relief-kép luminanciájából elmosott magasságtérkép → valódi elmozdított rács (max ~2.6u), szélein 0-ra lecsengetve, 0.35u-val a falsík előtt (nincs Z-fight), kerettel.
 - Szobor nem ütközik; a clip_player burok fedje a legmagasabb pontot is (kereszt).
 - Költség: ~26k tri szobor + 3×7k relief → össz. 120k tri / 140k vertex, bőven a limiteken belül.
+
+## 13. Tudásbázis-alapú audit (v1.5.1) – KRITIKUS: brush-entitás origin dupla eltolás
+- **Hiba (v1.0–v1.5 óta lappangott):** a `trigger_use_touch` (SD `bombzone` A/B, `bombtrigger`) és `trigger_multiple` (CTF `allied_flag`/`axis_flag`) entitások `"origin"` kulcsot kaptak (a doboz közepe / zászlótalp), a `*N` inline modell geometriája viszont **világkoordinátás** maradt. A motor (`SV_LinkEntity`: absmin = origin + model mins) az origint **még egyszer hozzáadja** → a triggerek a pályán kívülre kerültek (pl. bombzone A tényleges közepe `(688, 1776, 200)` a `(344, 888, 100)` helyett). Következmény: SD-ben nem lehetett telepíteni/hatástalanítani, CTF-ben nem lehetett zászlót felvenni/leadni.
+- **Miért nem fogta meg a QA:** minden ellenőrzés a builder (világkoordinátás) adataiból dolgozott, nem a BSP `LUMP_MODELS` + entitás-origin kombinációjából.
+- **Javítás:** a compiler a submodel brushokat (axiális határok és ferde síkok `d' = d − n·o`) és a modell-AABB-t az entitás origójához képest **lokálisan** írja (mint a `cod2map` origin brush esetén); a `.map` exportba 16u-s `origin` tool-brush kerül, hogy Radiant/`cod2map` újrafordítás is ugyanezt adja.
+- **Új QA-kapu:** `BSP model bounds + entity origin == szándékolt világ-AABB` minden `*N` modellre (`cod2_qa_audit.py` 1b).
+- **Szabály:** origin kulcs ⇔ lokális geometria. Origin nélkül a `.origin` (0,0,0) lenne (SD ikon a pálya közepén, KB III.7) — tehát origin kell, de akkor a geometriát el kell tolni.
+- **Egyéb audit-eredmények:** material limit címke 1224 → **1024** (CoD2 globális ERR_FATAL); `fogbank_small_duhoc.efx` és `tank_fire_engine.efx` a gyári MP `mp_burgundy`-ban is szerepel → MP-biztos; a LightGrid csak 4 színt használ (kozmetikai: lapos játékos/fegyver-megvilágítás) – későbbi fejlesztés.
+- **Tanulság:** minden „bináris” auditot a lefordított BSP-ből kell független szkripttel végezni (`kb_audit.py`), nem a generátor belső adataiból.

@@ -589,6 +589,22 @@ def audit_runtime_blockers_and_ux(m) -> tuple[list[str], dict]:
     if res.returncode != 0:
         errors.append(f"COD2 ENGINE ORACLE FAILED:\n{res.stderr}\n{res.stdout}")
 
+    # 1b. KB III.7: inline brush models (*1..*N) must be LOCAL to their entity "origin" key
+    #     (engine adds origin -> world-space geometry + origin = double offset, triggers fly off-map)
+    with open(BSP_PATH, "rb") as bf:
+        _bsp = bf.read()
+    _ml, _mo = struct.unpack_from("<II", _bsp, 8 + 35 * 8)
+    for _sm_i, (_kv, _sbs) in enumerate(m.submodels, start=1):
+        _mn = struct.unpack_from("<6f", _bsp, _mo + _sm_i * 48)
+        _o = [float(v) for v in _kv.get("origin", "0 0 0").split()]
+        _wmin = [_mn[k] + _o[k] for k in range(3)]
+        _wmax = [_mn[k + 3] + _o[k] for k in range(3)]
+        _want_min = [min(b.mins[k] for b in _sbs) for k in range(3)]
+        _want_max = [max(b.maxs[k] for b in _sbs) for k in range(3)]
+        if any(abs(_wmin[k] - _want_min[k]) > 0.5 or abs(_wmax[k] - _want_max[k]) > 0.5 for k in range(3)):
+            errors.append(f"SUBMODEL *{_sm_i} '{_kv.get('targetname')}' NOT ORIGIN-LOCAL: origin={_o} "
+                          f"bsp bounds={_mn} -> world {_wmin}..{_wmax}, expected {_want_min}..{_want_max}")
+
     # 2. Check CoD2 IBSP v4 Hard Engine Limits
     bsp = open(BSP_PATH, "rb").read()
     mat_cnt   = struct.unpack_from("<I", bsp, 8 + 0 * 8)[0] // 72
@@ -597,8 +613,8 @@ def audit_runtime_blockers_and_ux(m) -> tuple[list[str], dict]:
     brush_cnt = struct.unpack_from("<I", bsp, 8 + 6 * 8)[0] // 4
     vert_cnt  = struct.unpack_from("<I", bsp, 8 + 8 * 8)[0] // 68
     idx_cnt   = struct.unpack_from("<I", bsp, 8 + 9 * 8)[0] // 2
-    if mat_cnt >= 1224:
-        errors.append(f"EXCEEDED MAX_MAP_MATERIALS: {mat_cnt} >= 1224")
+    if mat_cnt >= 1024:
+        errors.append(f"EXCEEDED MAX_MAP_MATERIALS: {mat_cnt} >= 1024 (CoD2 global ERR_FATAL limit)")
     if lmap_pgs < 1 or lmap_pgs > 31:
         errors.append(f"INVALID LIGHTMAP PAGES: {lmap_pgs} (must be 1..31)")
     if plane_cnt >= 65536:
@@ -764,7 +780,7 @@ def audit_runtime_blockers_and_ux(m) -> tuple[list[str], dict]:
     return errors, {
         "oracle_output": res.stdout.strip(),
         "limits": {
-            "materials": f"{mat_cnt}/1224",
+            "materials": f"{mat_cnt}/1024",
             "lightmap_pages": f"{lmap_pgs}/31",
             "planes": f"{plane_cnt}/65536",
             "brushes": f"{brush_cnt}/16384",

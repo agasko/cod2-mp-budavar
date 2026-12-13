@@ -324,7 +324,7 @@ int main(int argc, char** argv) {
     const auto* planes = (const dplane_t*)GetLump(4, sizeof(dplane_t), planeCount);
     const auto* sides = (const dbrushside_t*)GetLump(5, sizeof(dbrushside_t), sideCount);
     const auto* brushes = (const dbrush_t*)GetLump(6, sizeof(dbrush_t), brushCount);
-    assert(matCount > 0 && matCount < 1224);
+    assert(matCount > 0 && matCount < 1024);
     assert(planeCount > 0);
     assert(brushCount > 0);
 
