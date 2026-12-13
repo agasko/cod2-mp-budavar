@@ -17,6 +17,7 @@ All decorative micro-brushes carry CoD2 detail flag 134217728 with 'caulk' on un
 """
 
 from d3dbsp_compiler import CoD2MapBuilder
+from church_matyas_interior import build_matyas_church_interior_sculpted
 
 
 def _add_gothic_buttress(
@@ -410,43 +411,26 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     # 4. INTERIOR GOTHIC NAVE: CLUSTERED PIERS, VAULT RIBS, SANCTUARY & ORATORY
     # =========================================================================
     # 6 Clustered Gothic Nave Piers (clear of spawns (-640,928), (-640,1088), (-432,864)!)
+    # v1.8: Overhead ribbed Gothic star/groin vaults, marble pier dressings, foliate capitals,
+    # sculpted High Altar reredos + 5 SDF saints/angels, Schulek pulpit, King Béla III sarcophagus,
+    # pipe organ, 3 wheel chandeliers & window rose tracery are built by build_matyas_church_interior_sculpted(m).
     pier_ys = (748.0, 956.0, 1132.0)
     for py_p in pier_ys:
         _add_clustered_gothic_pier(m, -748.0, py_p, 64.0, 288.0)
         _add_clustered_gothic_pier(m, -524.0, py_p, 64.0, 288.0)
-        # Overhead Transverse Gothic Ceiling Vault Rib spanning East-West [Z=272..288] (split cleanly between piers!)
-        m.add_detail_box(-952.0, py_p - 6.0, 272.0, -768.0, py_p + 6.0, 288.0, TRIM_I, visible_faces=("ny", "py", "nz"), tex_scale=48.0, collide=False)
-        m.add_detail_box(-728.0, py_p - 6.0, 272.0, -544.0, py_p + 6.0, 288.0, TRIM_I, visible_faces=("ny", "py", "nz"), tex_scale=48.0, collide=False)
-        m.add_detail_box(-504.0, py_p - 6.0, 272.0, -360.0, py_p + 6.0, 288.0, TRIM_I, visible_faces=("ny", "py", "nz"), tex_scale=48.0, collide=False)
-        # Carved Gothic Ceiling Boss Keystone at Nave centerline (X=-636)
-        m.add_detail_box(-646.0, py_p - 10.0, 266.0, -626.0, py_p + 10.0, 272.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=16.0, collide=False)
 
-    # Longitudinal Nave Arcade Arch Ribs connecting the 3 pier bays along X=-748 and X=-524 [Z=264..288]
-    for ay0, ay1 in ((600.0, 728.0), (768.0, 936.0), (976.0, 1112.0), (1152.0, 1272.0)):
-        for px_l in (-748.0, -524.0):
-            m.add_detail_box(px_l - 7.0, ay0, 268.0, px_l + 7.0, ay1, 288.0, TRIM_I, visible_faces=("nx", "px", "nz"), tex_scale=48.0, collide=False)
-            # Pointed Gothic springer haunches at ends of each arcade bay
-            m.add_detail_box(px_l - 7.0, ay0, 256.0, px_l + 7.0, ay0 + 14.0, 268.0, TRIM_I, visible_faces=("nx", "px", "py", "nz"), tex_scale=32.0, collide=False)
-            m.add_detail_box(px_l - 7.0, ay1 - 14.0, 256.0, px_l + 7.0, ay1, 268.0, TRIM_I, visible_faces=("nx", "px", "ny", "nz"), tex_scale=32.0, collide=False)
-
-    # --- Raised 2-Step Northern Sanctuary, Carved High Altar & 3-Spire Gothic Reredos [Y=1160..1272] ---
+    # --- Raised 2-Step Northern Sanctuary & High Altar Mensa [Y=1160..1272] ---
     # Step 1 [Z=64..72] & Step 2 [Z=72..80] (8u rise -> smooth CoD2 climb!)
     m.add_detail_box(-760.0, 1160.0, 64.0, -512.0, 1272.0, 72.0, FL_INT, visible_faces=("nx", "px", "ny", "pz"), tex_scale=64.0, collide=True)
     m.add_detail_box(-740.0, 1176.0, 72.0, -532.0, 1272.0, 80.0, FL_INT, visible_faces=("nx", "px", "ny", "pz"), tex_scale=64.0, collide=True)
     # High Altar Mensa Table [X=-696..-576, Y=1208..1250, Z=80..116] (+36u jumpable marble slab above Z=80 Sanctuary!)
-    m.add_detail_box(-692.0, 1210.0, 80.0, -580.0, 1248.0, 110.0, "mtl_caen_church_altartablefront", visible_faces=("nx", "px", "ny", "py"), tex_scale=64.0, collide=True)
+    m.add_detail_box(-692.0, 1210.0, 80.0, -580.0, 1248.0, 110.0, "budavar_church_marble", visible_faces=("nx", "px", "ny", "py"), tex_scale=64.0, collide=True)
     m.add_detail_box(-698.0, 1206.0, 110.0, -574.0, 1252.0, 116.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=48.0, collide=True)
-    # Carved 3-Spire Gothic Reredos Retable behind High Altar [X=-686..-586, Y=1252..1268, Z=80..228] (leaves 34u side gaps to Z=123 apse sill!)
-    m.add_detail_box(-686.0, 1252.0, 80.0, -586.0, 1268.0, 152.0, WOOD, visible_faces=("nx", "px", "ny", "pz"), tex_scale=48.0, collide=True)
-    for rx, rh in ((-668.0, 198.0), (-636.0, 224.0), (-604.0, 198.0)):
-        m.add_detail_box(rx - 12.0, 1254.0, 152.0, rx + 12.0, 1266.0, rh - 18.0, TRIM, visible_faces=("nx", "px", "ny", "py"), tex_scale=32.0, collide=False)
-        m.add_detail_box(rx - 7.0, 1256.0, rh - 18.0, rx + 7.0, 1264.0, rh - 6.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-        m.add_detail_box(rx - 3.0, 1258.0, rh - 6.0, rx + 3.0, 1262.0, rh + 6.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-    # Flanking Carved Sanctuary Candelabra Pillars
+    # Flanking Carved Sanctuary Candelabra Pillars (dressed with octagonal marble & SDF Adoration Angels in church_matyas_interior.py!)
     for cand_x in (-718.0, -554.0):
         m.add_detail_box(cand_x - 6.0, 1222.0, 80.0, cand_x + 6.0, 1234.0, 132.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
 
-    # Carved Oak Church Pews (3D carved oak detail brushes + 38u crouch cover, clear of spawns!)
+    # Carved Oak Church Pews (3D carved oak detail brushes + 36u jumpable cover, clear of spawns!)
     for pew_y in (696.0, 816.0, 1020.0):
         m.add_church_pew(-636.0, pew_y, 64.0)
 
@@ -477,12 +461,14 @@ def build_sector_3_matyas_church(m: CoD2MapBuilder):
     for wy0, wy1 in ((624.0, 712.0), (996.0, 1084.0)):
         m.add_box(-326.0, wy0, 212.0, -320.0, wy1, 268.0, mat_all="clip_player", render=False, detail=True)
 
-    # Interior Warm Gothic Chandelier Lighting (suspended from ceiling at Z=288)
-    m.add_chandelier_prop(-636.0,  860.0, 288.0, drop=44.0)
-    m.add_chandelier_prop(-636.0, 1100.0, 288.0, drop=44.0)
-    m.add_point_light((-636.0, 860.0, 224.0),  (1.0, 0.86, 0.62), 420.0)
-    m.add_point_light((-636.0, 1180.0, 204.0), (1.0, 0.84, 0.56), 360.0)
-    m.add_point_light((-424.0, 880.0, 224.0),  (1.0, 0.88, 0.68), 260.0)
+    # Interior Warm Gothic Chandelier Lighting (3 monumental wheel chandeliers built in church_matyas_interior.py!)
+    m.add_point_light((-636.0, 860.0, 224.0),  (1.0, 0.86, 0.62), 440.0)
+    m.add_point_light((-636.0, 1180.0, 204.0), (1.0, 0.84, 0.56), 380.0)
+    m.add_point_light((-424.0, 880.0, 224.0),  (1.0, 0.88, 0.68), 280.0)
+    m.add_point_light((-840.0, 820.0, 172.0),  (1.0, 0.86, 0.64), 240.0)
+
+    # v1.8 Museum-Grade Sculpted Neo-Gothic Matthias Church Interior (36.7k tris SmoothMesh + 7 SDF Statues!)
+    build_matyas_church_interior_sculpted(m)
 
     # =========================================================================
     # 5. ZSOLNAY GLAZED DIAMOND-TILED ROOF, EAVES, DORMERS & MÁTYÁS BELL TOWER

@@ -17,6 +17,7 @@ All decorative micro-brushes carry CoD2 detail flag 134217728 with 'caulk' on un
 """
 
 from d3dbsp_compiler import CoD2MapBuilder
+from playable_statues_sdf import add_turul_monument_statue, add_baroque_urn_revolved
 
 
 def _add_habsburg_gate_pier(
@@ -61,14 +62,9 @@ def _add_habsburg_gate_pier(
     m.add_detail_box(x0 - 4.0, y0 - 4.0, z_top, x1 + 4.0, y1 + 4.0, z_top + 6.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz"), tex_scale=32.0)
     m.add_detail_box(x0 - 7.0, y0 - 7.0, z_top + 6.0, x1 + 7.0, y1 + 7.0, z_top + 14.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
 
-    # 4. Sculpted 3D Neo-Baroque Limestone Finial Urn on Pedestal [z_top+14 .. z_top+46]
+    # 4. Sculpted 16-Seg Revolved Neo-Baroque Limestone Finial Urn on Pedestal [z_top+14 .. z_top+48]
     if with_urn:
-        zu = z_top + 14.0
-        m.add_detail_box(cx - 12.0, cy - 12.0, zu, cx + 12.0, cy + 12.0, zu + 6.0, ASHLAR, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-        m.add_detail_box(cx - 6.0, cy - 6.0, zu + 6.0, cx + 6.0, cy + 6.0, zu + 12.0, TRIM, visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
-        m.add_detail_box(cx - 10.0, cy - 10.0, zu + 12.0, cx + 10.0, cy + 10.0, zu + 24.0, STONE, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-        m.add_detail_box(cx - 6.0, cy - 6.0, zu + 24.0, cx + 6.0, cy + 6.0, zu + 28.0, TRIM, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-        m.add_detail_box(cx - 3.0, cy - 3.0, zu + 28.0, cx + 3.0, cy + 3.0, zu + 34.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
+        add_baroque_urn_revolved(m, cx, cy, z_top + 14.0, height=34.0)
 
 
 def _add_wrought_iron_fence_wing_x(
@@ -228,25 +224,10 @@ def build_sector_4_rampart_habsburg(m: CoD2MapBuilder):
     m.add_detail_box(860.0, -424.0, 76.0, 912.0, -372.0, 150.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0, collide=True)
     for dx_c, dy_c in ((-28.0, -28.0), (24.0, -28.0), (-28.0, 24.0), (24.0, 24.0)):
         m.add_detail_box(TCX + dx_c, TCY + dy_c, 76.0, TCX + dx_c + 4.0, TCY + dy_c + 4.0, 150.0, TRIM, visible_faces=("nx", "px", "ny", "py"), tex_scale=16.0, collide=False)
-    # Hungarian Coat-of-Arms Relief Plaque facing West toward Tárnok utca
-    m.add_detail_box(857.0, -412.0, 90.0, 860.0, -384.0, 130.0, TRIM, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    # Tier 4: Overhanging Baroque Cornice [Z=150..162] + Bronze Perch Orb [Z=162..172]
+    # Tier 4: Overhanging Baroque Cornice [Z=150..162]
     m.add_detail_box(852.0, -432.0, 150.0, 920.0, -364.0, 162.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
-    m.add_detail_box(872.0, -412.0, 162.0, 900.0, -384.0, 172.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-    # Tier 5: 3D Sculpted Bronze Turul Mythical Falcon with Outstretched Wings & Sword of Attila [Z=172..218]!
-    # Torso & Chest
-    m.add_detail_box(876.0, -408.0, 172.0, 896.0, -388.0, 202.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-    # Crowned Eagle Head & Hooked Beak facing East over the Danube (+X)
-    m.add_detail_box(880.0, -404.0, 202.0, 894.0, -392.0, 214.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(894.0, -401.0, 205.0, 902.0, -395.0, 210.0, TRIM, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    # Outstretched Sweeping Bronze Wings (North & South spans, stepped upward like real Buda Castle Turul!)
-    m.add_detail_box(880.0, -436.0, 188.0, 890.0, -408.0, 206.0, BRONZE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(881.0, -456.0, 198.0, 889.0, -436.0, 218.0, BRONZE, visible_faces=("nx", "px", "ny", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(880.0, -388.0, 188.0, 890.0, -360.0, 206.0, BRONZE, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(881.0, -360.0, 198.0, 889.0, -340.0, 218.0, BRONZE, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=32.0, collide=False)
-    # Sword of Attila gripped horizontally in the Turul's talons [Z=168..172]
-    m.add_detail_box(862.0, -400.0, 168.0, 872.0, -396.0, 172.0, IRON, visible_faces=("nx", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(900.0, -400.0, 168.0, 916.0, -396.0, 172.0, IRON, visible_faces=("px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    # Tier 5: High-detail SDF-Sculpted Gyula Donáth Bronze Turul Eagle (Outstretched Feathered Wings, Sword of Attila & West 3D Coat-of-Arms!)
+    add_turul_monument_statue(m, TCX, TCY, 162.0)
 
     # Tactical WWII Sandbag Redoubt & Timber-Braced Parapet Cover on Turul Terrace (+36u jumpable clip Z=40..76!)
     m.add_misc_model("military_sandbag_longsection", (752, -88, 40), (0, 90, 0))

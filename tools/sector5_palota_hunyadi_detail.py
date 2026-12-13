@@ -17,6 +17,7 @@ All decorative micro-brushes carry CoD2 detail flag 134217728 with 'caulk' on un
 """
 
 from d3dbsp_compiler import CoD2MapBuilder
+from playable_statues_sdf import add_lion_gate_guardian_lion, add_matthias_fountain_sculptures
 
 
 def _add_corinthian_column(
@@ -127,15 +128,8 @@ def _add_guardian_lion_pedestal(m: CoD2MapBuilder, cx: float, cy: float, z0: flo
     # Pedestal shaft [Z=14..42] + overhanging cap [Z=42..48 -> 34u jump above Z=14 plinth!]
     m.add_detail_box(cx - 20.0, cy - 22.0, z0 + 14.0, cx + 20.0, cy + 22.0, z0 + 42.0, ASHLAR, visible_faces=("nx", "px", "ny", "py"), tex_scale=48.0, collide=True)
     m.add_detail_box(cx - 22.0, cy - 24.0, z0 + 42.0, cx + 22.0, cy + 24.0, z0 + 48.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0, collide=True)
-    # Sculpted 3D Limestone Crouching Lion facing North (+Y) [Z=48..86] + jumpable 36u player clip [Z=48..84]
-    # Front extended paws [Y=cy+8..cy+22, Z=48..56]
-    m.add_detail_box(cx - 12.0, cy + 8.0, z0 + 48.0, cx - 4.0, cy + 22.0, z0 + 56.0, STONE, visible_faces=("nx", "px", "py", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(cx + 4.0, cy + 8.0, z0 + 48.0, cx + 12.0, cy + 22.0, z0 + 56.0, STONE, visible_faces=("nx", "px", "py", "pz"), tex_scale=16.0, collide=False)
-    # Haunches & Torso [Y=cy-18..cy+10, Z=48..70]
-    m.add_detail_box(cx - 11.0, cy - 18.0, z0 + 48.0, cx + 11.0, cy + 10.0, z0 + 70.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-    # Sculpted Mane & Lion Head [Y=cy+2..cy+21, Z=70..86]
-    m.add_detail_box(cx - 10.0, cy + 2.0, z0 + 70.0, cx + 10.0, cy + 16.0, z0 + 86.0, TRIM, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(cx - 6.0, cy + 16.0, z0 + 72.0, cx + 6.0, cy + 21.0, z0 + 82.0, STONE, visible_faces=("nx", "px", "py", "nz", "pz"), tex_scale=16.0, collide=False)
+    # High-detail SDF-Sculpted János Fadrusz Crouching Stone Guardian Lion facing North (+Y) [Z=48..86] + jumpable 36u player clip [Z=48..84]
+    add_lion_gate_guardian_lion(m, cx, cy, z0 + 48.0, facing="+y", mirror=(cx > 190.0))
     m.add_box(cx - 12.0, cy - 18.0, z0 + 48.0, cx + 12.0, cy + 21.0, z0 + 84.0, mat_all="clip_player", render=False, detail=True)
 
 
@@ -240,13 +234,8 @@ def build_sector_5_palota_hunyadi(m: CoD2MapBuilder):
     # Stepped limestone crag boulders (<=36u step height per tier above Z=28 basin rim: Z=64 -> Z=100!)
     m.add_detail_box(588.0, -924.0, 24.0, 640.0, -836.0, 64.0, "duhoc_stone_wall", visible_faces=("nx", "ny", "py", "pz"), tex_scale=64.0, collide=True)
     m.add_detail_box(598.0, -912.0, 64.0, 640.0, -848.0, 100.0, "duhoc_stone_wall", visible_faces=("nx", "ny", "py", "pz"), tex_scale=64.0, collide=True)
-    m.add_detail_box(608.0, -898.0, 100.0, 640.0, -862.0, 134.0, STONE, visible_faces=("nx", "ny", "py", "pz"), tex_scale=48.0, collide=False)
-    # Bronze King Matthias Corvinus atop the crag [Z=134..186] with crossbow & hunting cloak!
-    m.add_detail_box(614.0, -890.0, 134.0, 632.0, -870.0, 174.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(618.0, -885.0, 174.0, 628.0, -875.0, 186.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-    # Bronze Hunting Stag & Szép Ilonka flanking on lower boulder ledges [Z=64..102]
-    m.add_detail_box(590.0, -916.0, 64.0, 608.0, -896.0, 98.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
-    m.add_detail_box(590.0, -864.0, 64.0, 608.0, -844.0, 102.0, BRONZE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0, collide=False)
+    # High-detail SDF-Sculpted Stróbl Alajos Rock Grotto Crag & Bronze Hunting Group (King Matthias, Royal Stag, Szép Ilonka & Hunting Hound!)
+    add_matthias_fountain_sculptures(m)
 
     # =========================================================================
     # 2. OROSZLÁNOS-KAPU (LION GATE TRIUMPHAL ARCHWAY, X[-256..+640], Y[-1344..-1264])

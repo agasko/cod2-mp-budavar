@@ -34,6 +34,12 @@ def build_custom_tex_uris() -> dict[str, str]:
         elif "banner" in mat_name:
             img = Image.open(p).convert("RGB")
             target_sz, q = (128, 256), 82
+        elif mat_name == "budavar_danube_water":
+            img = Image.open(p).convert("RGB")
+            target_sz, q = (512, 512), 84
+        elif mat_name.startswith("budavar_church_"):
+            img = Image.open(p).convert("RGB")
+            target_sz, q = (256, 256), 82
         elif "poster" in mat_name or "sign" in mat_name:
             img = Image.open(p).convert("RGB")
             target_sz, q = (256, 256), 82

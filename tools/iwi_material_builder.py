@@ -1850,20 +1850,137 @@ def tex_park_grass() -> Image.Image:
     return bake_relief(rgb, height * 2.2, strength=0.32, ao=ao)
 
 
+def _sample_periodic_bilinear(field: np.ndarray, py: np.ndarray, px: np.ndarray) -> np.ndarray:
+    """Bilinearly samples a 2D periodic float32 field at arbitrary wrapped float coordinates (py, px)."""
+    h, w = field.shape
+    fx = np.mod(px, float(w))
+    fy = np.mod(py, float(h))
+    x0 = np.floor(fx).astype(np.int32) % w
+    y0 = np.floor(fy).astype(np.int32) % h
+    x1 = (x0 + 1) % w
+    y1 = (y0 + 1) % h
+    tx = fx - np.floor(fx)
+    ty = fy - np.floor(fy)
+    return (
+        (field[y0, x0] * (1.0 - tx) + field[y0, x1] * tx) * (1.0 - ty)
+        + (field[y1, x0] * (1.0 - tx) + field[y1, x1] * tx) * ty
+    )
+
+
 def tex_danube_water() -> Image.Image:
-    W, H = 512, 512
+    """
+    Photorealistic sunlit Budapest Danube River surface (1024x1024, 100% seamless periodic):
+    2-stage domain-warped anisotropic periodic fBm elongated 2x-3x along the Y river current axis,
+    blending 5 organic scales (macro swells, current eddies, wind-driven chop, fine wavelets,
+    capillary ripples), sky-reflecting directional Fresnel slopes, and feathered sunlight sheen
+    with zero periodic sine grids or polka-dot artifacts.
+    """
+    W, H = 1024, 1024
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    n1 = _periodic_fbm(H, W, seed=221, octaves=(4, 8, 16, 32), weights=(0.35, 0.30, 0.20, 0.15))
-    # Gentle sunlit Danube river ripples flowing along Y
-    w1 = np.sin(xx * 2.0 * np.pi / 64.0 + yy * 2.0 * np.pi / 128.0 + 3.2 * n1)
-    w2 = np.sin(-xx * 2.0 * np.pi / 42.7 + yy * 2.0 * np.pi / 85.3 + 2.4 * n1)
-    wave = 0.5 + 0.28 * w1 + 0.22 * w2
-    glint = np.clip((wave - 0.72) / 0.28, 0.0, 1.0) ** 2
-    rgb = np.zeros((H, W, 3), dtype=np.float32)
-    rgb[:, :, 0] =  44.0 + 26.0 * wave + 115.0 * glint
-    rgb[:, :, 1] = 104.0 + 32.0 * wave +  98.0 * glint
-    rgb[:, :, 2] = 132.0 + 34.0 * wave +  76.0 * glint
-    return bake_relief(rgb, wave * 1.8, strength=0.35)
+
+    # Stage 1 domain warp: broad meandering river current flow elongated ~2.5x-3x along Y
+    wx1 = _periodic_fbm_aniso(H, W, seed=221, specs=((6, 2, 0.48), (12, 4, 0.32), (24, 8, 0.20))) - 0.5
+    wy1 = _periodic_fbm_aniso(H, W, seed=222, specs=((6, 2, 0.48), (12, 4, 0.32), (24, 8, 0.20))) - 0.5
+    px1 = xx + wx1 * 96.0
+    py1 = yy + wy1 * 144.0
+
+    # Stage 2 domain warp: swirling current eddies & organic turbulence sampled through Stage 1
+    raw_wx2 = _periodic_fbm_aniso(H, W, seed=223, specs=((16, 6, 0.45), (32, 12, 0.35), (60, 24, 0.20))) - 0.5
+    raw_wy2 = _periodic_fbm_aniso(H, W, seed=224, specs=((16, 6, 0.45), (32, 12, 0.35), (60, 24, 0.20))) - 0.5
+    wx2 = _sample_periodic_bilinear(raw_wx2, py1, px1)
+    wy2 = _sample_periodic_bilinear(raw_wy2, py1, px1)
+    px2 = xx + wx1 * 64.0 + wx2 * 46.0
+    py2 = yy + wy1 * 98.0 + wy2 * 60.0
+
+    # 5 organic wave scales:
+    # 1. Macro current swells & deep channel lanes (elongated ~2.8x along river axis Y)
+    f_macro = _periodic_fbm_aniso(H, W, seed=225, specs=((6, 2, 0.48), (12, 4, 0.32), (22, 8, 0.20)))
+    h_macro = _sample_periodic_bilinear(f_macro, py1, px1)
+
+    # 2. Mid-scale flowing current bands & eddies (elongated ~2.4x along Y)
+    f_eddy = _periodic_fbm_aniso(H, W, seed=226, specs=((18, 7, 0.46), (34, 14, 0.34), (56, 24, 0.20)))
+    h_eddy = _sample_periodic_bilinear(f_eddy, py2, px2)
+
+    # 3. Medium wind-driven wave swells & organic chop crossing the river flow
+    f_wind = _periodic_fbm_aniso(H, W, seed=227, specs=((28, 40, 0.42), (48, 68, 0.35), (76, 104, 0.23)))
+    h_wind_raw = _sample_periodic_bilinear(f_wind, py2, px2)
+    # Soft organic cresting without sharp crags
+    h_wind = 0.68 * h_wind_raw + 0.32 * (1.0 - np.abs(2.0 * h_wind_raw - 1.0)) ** 1.35
+
+    # 4. Fine wind wavelets
+    f_chop = _periodic_fbm_aniso(H, W, seed=228, specs=((96, 120, 0.50), (144, 180, 0.32), (192, 240, 0.18)))
+    h_chop = _sample_periodic_bilinear(f_chop, yy + 26.0 * wy2, xx + 22.0 * wx2)
+
+    # 5. Capillary surface micro-ripples
+    h_cap = _periodic_fbm_aniso(H, W, seed=229, specs=((256, 288, 0.58), (384, 416, 0.42)))
+
+    height = 0.30 * h_macro + 0.24 * h_eddy + 0.24 * h_wind + 0.14 * h_chop + 0.08 * h_cap
+
+    # Multi-scale periodic directional derivatives (dh/dx, dh/dy) for silky sky-reflecting Fresnel slopes
+    def _grad_p(arr: np.ndarray, step: int) -> tuple[np.ndarray, np.ndarray]:
+        gx = (np.roll(arr, -step, axis=1) - np.roll(arr, step, axis=1)) / (2.0 * float(step))
+        gy = (np.roll(arr, -step, axis=0) - np.roll(arr, step, axis=0)) / (2.0 * float(step))
+        return gx, gy
+
+    gx2, gy2 = _grad_p(height, 2)
+    gx5, gy5 = _grad_p(height, 5)
+    gx11, gy11 = _grad_p(height, 11)
+    gx_s = 0.32 * gx2 + 0.42 * gx5 + 0.26 * gx11
+    gy_s = 0.32 * gy2 + 0.42 * gy5 + 0.26 * gy11
+
+    # Sun direction matching bake_relief upper-left sunlight L = normalize([-0.42, -0.48, 0.77])
+    lx, ly, lz = -0.42, -0.48, 0.77
+    l_norm = (lx * lx + ly * ly + lz * lz) ** 0.5
+    lx, ly, lz = lx / l_norm, ly / l_norm, lz / l_norm
+
+    # Calibrated for 1024x1024 gradient magnitudes so broad swells & wind facets reflect sky naturally
+    nx = -gx_s * 76.0
+    ny = -gy_s * 76.0
+    inv_n = 1.0 / np.sqrt(nx * nx + ny * ny + 1.0)
+    sun_dot = (nx * lx + ny * ly + lz) * inv_n
+    slope_rel = sun_dot - lz  # positive on wave facets tilted toward sky/sun
+
+    # Smooth Fresnel sky reflection weight modulated by slope orientation and swell elevation
+    sky_t = np.clip(0.32 + 2.35 * slope_rel + 0.24 * (h_macro - 0.5) + 0.18 * (h_wind - 0.5), 0.0, 1.0)
+    sky_t = sky_t * sky_t * (3.0 - 2.0 * sky_t)
+    fresnel_w = 0.04 + 0.68 * sky_t
+
+    # Authentic sunlit Budapest Danube palette:
+    # Deep river trough (28, 62, 74) -> Mid current body (46, 86, 104) -> Cerulean-silver sky reflection (108, 146, 174)
+    depth_t = np.clip((0.56 * h_macro + 0.44 * h_eddy - 0.30) / 0.42, 0.0, 1.0)
+    trough_rgb = np.array([28.0, 62.0, 74.0], dtype=np.float32)[None, None, :]
+    mid_rgb = np.array([46.0, 86.0, 104.0], dtype=np.float32)[None, None, :]
+    sky_rgb = np.array([108.0, 146.0, 174.0], dtype=np.float32)[None, None, :]
+
+    body_rgb = trough_rgb * (1.0 - depth_t[:, :, None]) + mid_rgb * depth_t[:, :, None]
+    # Subtle natural emerald/slate mineral current lane modulation
+    body_rgb[:, :, 0] += 5.0 * wx1
+    body_rgb[:, :, 1] += 9.0 * (h_eddy - 0.5) + 5.0 * wy1
+    body_rgb[:, :, 2] += 8.0 * (h_macro - 0.5) - 3.0 * wx1
+
+    rgb = body_rgb * (1.0 - fresnel_w[:, :, None]) + sky_rgb * fresnel_w[:, :, None]
+
+    # Delicate feathered sunlight micro-glint ONLY on sharpest organic sun-facing wave ridges (softly clamped, max +48)
+    gx1, gy1 = _grad_p(height, 1)
+    gx3, gy3 = _grad_p(height, 3)
+    gx_f = 0.45 * gx1 + 0.55 * gx3
+    gy_f = 0.45 * gy1 + 0.55 * gy3
+    nxf = -gx_f * 52.0
+    nyf = -gy_f * 52.0
+    inv_nf = 1.0 / np.sqrt(nxf * nxf + nyf * nyf + 1.0)
+    fine_slope = (nxf * lx + nyf * ly + lz) * inv_nf - lz
+
+    ridge_gate = np.clip((0.50 * h_wind + 0.30 * h_eddy + 0.20 * h_chop - 0.46) / 0.32, 0.0, 1.0)
+    ridge_gate = ridge_gate * ridge_gate * (3.0 - 2.0 * ridge_gate)
+    glint_raw = np.clip((fine_slope - 0.055) / 0.145, 0.0, 1.0) ** 1.9 * ridge_gate
+    # Soft-knee clamp so glint stays delicate & feathered (never isolated white dots)
+    glint = np.clip(glint_raw / (0.72 + 0.45 * glint_raw), 0.0, 1.0)
+
+    rgb[:, :, 0] += 48.0 * glint
+    rgb[:, :, 1] += 45.0 * glint
+    rgb[:, :, 2] += 38.0 * glint
+
+    return bake_relief(rgb, height * 1.15, strength=0.22)
 
 
 def tex_city_facade() -> Image.Image:
@@ -2381,6 +2498,361 @@ def tex_bridge_truss_iron() -> Image.Image:
     return bake_relief(rgb, height * 3.1, strength=0.48, ao=ao)
 
 
+def tex_church_gilded_altar() -> Image.Image:
+    """
+    Matthias Church Neo-Gothic burnished antique Hungarian gold-leaf & carved gilded filigree (512x512):
+    4x4 ornate 128x128 Gothic altar medallions with beaded mouldings, inscribed quatrefoil cusps,
+    central embossed 8-petal floral boss, corner foliate scrolls, hammered gold micro-sheen,
+    and rich antique bronze-gold crevice AO (highlights RGB ~ 212, 168, 74; crevices ~ 132, 92, 34).
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=281, octaves=(4, 8, 16, 32, 64), weights=(0.35, 0.28, 0.18, 0.12, 0.07))
+    n_ham = _periodic_fbm(H, W, seed=282, octaves=(32, 64, 128, 256), weights=(0.24, 0.30, 0.26, 0.20))
+
+    # 4x4 Gothic altar filigree coffers (128x128 px each)
+    cell = 128.0
+    lx = np.mod(xx, cell)
+    ly = np.mod(yy, cell)
+    cx = lx - 64.0
+    cy = ly - 64.0
+    ax = np.abs(cx)
+    ay = np.abs(cy)
+    rad = np.hypot(cx, cy)
+    ang = np.arctan2(cy, cx)
+
+    # 1. Outer raised moulded frame + recessed dark groove + embossed gold pearl beading
+    edge_d = np.minimum(np.minimum(lx, cell - lx), np.minimum(ly, cell - ly))
+    outer_rib = np.clip(1.0 - np.abs(edge_d - 3.0) / 3.0, 0.0, 1.0)
+    inner_rib = np.clip(1.0 - np.abs(edge_d - 11.5) / 2.2, 0.0, 1.0)
+    frame_groove = np.exp(-((edge_d - 7.2) / 1.9) ** 2)
+
+    # Embossed pearls every 16px along the frame channel (centered at edge_d = 7.2)
+    bead_x = np.mod(lx - 8.0, 16.0) - 8.0
+    bead_y = np.mod(ly - 8.0, 16.0) - 8.0
+    d_bead_h = np.hypot(bead_x, np.minimum(np.abs(ly - 7.2), np.abs((cell - ly) - 7.2)))
+    d_bead_v = np.hypot(np.minimum(np.abs(lx - 7.2), np.abs((cell - lx) - 7.2)), bead_y)
+    d_bead = np.minimum(d_bead_h, d_bead_v)
+    bead_h = np.sqrt(np.maximum(0.0, 1.0 - np.minimum(1.0, d_bead / 3.1) ** 2))
+
+    # 2. Inscribed Neo-Gothic quatrefoil & diamond cusp tracery ring
+    d_lobe = np.minimum(
+        np.minimum(np.hypot(cx - 21.0, cy), np.hypot(cx + 21.0, cy)),
+        np.minimum(np.hypot(cx, cy - 21.0), np.hypot(cx, cy + 21.0)),
+    )
+    q_sdf = np.minimum(d_lobe - 22.0, np.maximum(ax, ay) - 27.0)
+    q_rib = np.clip(1.0 - np.abs(q_sdf) / 3.2, 0.0, 1.0) ** 0.85
+    # Pointed Gothic outer diamond fillet intersecting the quatrefoil
+    diam_sdf = (ax + ay) / np.sqrt(2.0) - 34.5
+    diam_rib = np.clip(1.0 - np.abs(diam_sdf) / 2.6, 0.0, 1.0) ** 0.85
+    in_q_interior = (q_sdf < -2.2)
+
+    # 3. Central embossed 8-petal Hungarian Gothic rosette & domed cabochon boss
+    petal_r = 14.5 + 4.8 * np.cos(8.0 * ang)
+    rosette_petals = np.clip((petal_r - rad) / 4.0, 0.0, 1.0) * np.clip((rad - 5.5) / 2.5, 0.0, 1.0) * (
+        0.55 + 0.45 * np.cos(8.0 * ang)
+    )
+    rosette_ring = np.exp(-((rad - 17.5) / 2.0) ** 2)
+    boss_dome = np.sqrt(np.maximum(0.0, 1.0 - np.minimum(1.0, rad / 8.5) ** 2))
+
+    # 4. Crisp corner foliate Gothic trefoil scrollwork in the 4 spandrels outside the quatrefoil
+    in_spandrel = (q_sdf > 2.5) & (edge_d > 12.5)
+    # 3 crisp embossed fleur-de-lis / trefoil leaf lobes tucked cleanly into each corner
+    d_tref_mid = np.hypot(ax - 41.5, ay - 41.5)
+    d_tref_s1 = np.hypot(ax - 44.5, ay - 33.5)
+    d_tref_s2 = np.hypot(ax - 33.5, ay - 44.5)
+    tref_body = np.maximum.reduce([
+        np.clip((6.2 - d_tref_mid) / 2.2, 0.0, 1.0),
+        np.clip((4.6 - d_tref_s1) / 1.8, 0.0, 1.0),
+        np.clip((4.6 - d_tref_s2) / 1.8, 0.0, 1.0),
+    ])
+    tref_stem = np.clip((2.4 - np.abs(ax - ay)) / 1.4, 0.0, 1.0) * np.clip((ax - 30.0) / 4.0, 0.0, 1.0) * np.clip((45.0 - ax) / 4.0, 0.0, 1.0)
+    corner_scroll = in_spandrel.astype(np.float32) * np.maximum(0.84 * tref_body, 0.68 * tref_stem)
+
+    # Fine punch-stippled (punched goldsmith background) + delicate inner quatrefoil radiating ribs
+    stipple = 0.5 + 0.5 * np.sin(xx * np.pi / 2.0) * np.sin(yy * np.pi / 2.0)
+    inner_rays = in_q_interior.astype(np.float32) * np.clip((rad - 18.0) / 4.0, 0.0, 1.0) * (
+        0.5 + 0.5 * np.cos(16.0 * ang)
+    ) ** 2 * 0.22
+    raised = np.maximum.reduce([
+        outer_rib * 0.90,
+        inner_rib * 0.80,
+        bead_h * 0.98,
+        q_rib * 0.94,
+        diam_rib * 0.78,
+        rosette_ring * 0.82,
+        rosette_petals * 0.90,
+        boss_dome * 1.08,
+        corner_scroll * 0.84,
+    ])
+
+    bg_level = np.where(in_q_interior, 0.34 + inner_rays, 0.26) + 0.04 * stipple + 0.08 * n_ham
+    height = np.maximum(bg_level, raised + 0.06 * n_ham) - 0.14 * frame_groove * (1.0 - bead_h)
+    height = np.clip(height, 0.0, 1.25)
+
+    # Radiant burnished antique Hungarian gold-leaf palette:
+    # Recessed antique bronze-gold crevices (132, 92, 34) -> Satin gold field (178, 136, 54) ->
+    # Burnished gold highlights (212, 168, 74) -> Specular beaten-gold gleam (242, 206, 114)
+    t_gold = np.clip((height - 0.14) / 0.76, 0.0, 1.0)
+    t_gleam = np.clip((height - 0.68) / 0.38, 0.0, 1.0) ** 1.35
+    recess_rgb = np.array([136.0, 96.0, 36.0], dtype=np.float32)[None, None, :]
+    burnish_rgb = np.array([218.0, 174.0, 78.0], dtype=np.float32)[None, None, :]
+    gleam_rgb = np.array([244.0, 210.0, 118.0], dtype=np.float32)[None, None, :]
+
+    rgb = recess_rgb * (1.0 - t_gold[:, :, None]) + burnish_rgb * t_gold[:, :, None]
+    rgb = rgb * (1.0 - 0.48 * t_gleam[:, :, None]) + gleam_rgb * (0.48 * t_gleam[:, :, None])
+    # Warm hand-hammered gold-leaf luster & gentle antique tone variation
+    rgb[:, :, 0] += 15.0 * (n1 - 0.5) + 12.0 * (n_ham - 0.5)
+    rgb[:, :, 1] += 12.0 * (n1 - 0.5) +  9.0 * (n_ham - 0.5)
+    rgb[:, :, 2] +=  6.0 * (n1 - 0.5) +  5.0 * (n_ham - 0.5)
+
+    # Crisp antique bronze-gold crevice AO right along filigree ribs, frame channel, and beads
+    rib_edge_ao = 1.0 - 0.24 * np.exp(-((np.abs(q_sdf) - 3.6) / 2.2) ** 2)
+    ao = (0.76 + 0.24 * np.clip((height - 0.16) / 0.54, 0.0, 1.0)) * rib_edge_ao * (1.0 - 0.22 * frame_groove * (1.0 - bead_h))
+    return bake_relief(rgb, height * 2.8, strength=0.44, ao=ao)
+
+
+def tex_church_polychrome_marble() -> Image.Image:
+    """
+    Matthias Church Hungarian Siklós/Süttő polychrome veined church marble (512x512):
+    Alternating courses of rich burgundy-ochre Siklós veined marble slabs (RGB ~ 124, 58, 52)
+    and warm Süttő cream-ivory marble ashlar bands (RGB ~ 214, 200, 176) with subtle gold-ochre
+    calcite veins generated via 2-stage domain-warped periodic fBm and polished ashlar bevel joints.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+
+    # Periodic 2-stage domain warp fields for organic marble veining (seamless on 512x512)
+    w1x = _periodic_fbm(H, W, seed=291, octaves=(4, 8, 16, 32), weights=(0.45, 0.30, 0.16, 0.09)) - 0.5
+    w1y = _periodic_fbm(H, W, seed=292, octaves=(4, 8, 16, 32), weights=(0.45, 0.30, 0.16, 0.09)) - 0.5
+    f_vein_a = _periodic_fbm(H, W, seed=293, octaves=(4, 8, 16, 32, 64), weights=(0.34, 0.28, 0.18, 0.12, 0.08))
+    f_vein_b = _periodic_fbm(H, W, seed=294, octaves=(8, 16, 32, 64, 128), weights=(0.30, 0.28, 0.20, 0.13, 0.09))
+    n_micro = _periodic_fbm(H, W, seed=295, octaves=(32, 64, 128), weights=(0.40, 0.35, 0.25))
+
+    # Polychrome Matthias Church banded ashlar courses (256px vertical repeat = 2 full bands in 512px):
+    # Each 256px band has:
+    #   - Burgundy Siklós marble slab course: local y in [0..176) (2 slabs x 256px wide, running bond)
+    #   - Cream-ivory Süttő marble stringcourse: local y in [176..256) (4 slabs x 128px wide, staggered)
+    band_idx = np.floor(yy / 256.0).astype(np.int32)
+    by = np.mod(yy, 256.0)
+    is_burgundy = by < 176.0
+
+    # Local slab coordinates, slab IDs, and edge distances for crisp polished ashlar bevel joints
+    burg_sx = np.mod(xx + (band_idx % 2) * 128.0, float(W))
+    burg_col = np.floor(burg_sx / 256.0).astype(np.int32)
+    burg_lx = np.mod(burg_sx, 256.0)
+    burg_ly = by
+    burg_de = np.minimum(np.minimum(burg_lx, 256.0 - burg_lx), np.minimum(burg_ly, 176.0 - burg_ly))
+
+    cream_sx = np.mod(xx + (band_idx % 2) * 64.0 + 32.0, float(W))
+    cream_col = np.floor(cream_sx / 128.0).astype(np.int32)
+    cream_lx = np.mod(cream_sx, 128.0)
+    cream_ly = by - 176.0
+    cream_de = np.minimum(np.minimum(cream_lx, 128.0 - cream_lx), np.minimum(cream_ly, 80.0 - cream_ly))
+
+    dist_e = np.where(is_burgundy, burg_de, cream_de)
+    grout = np.clip((dist_e - 1.6) / 2.0, 0.0, 1.0)
+    bevel = np.clip((dist_e - 2.2) / 6.5, 0.0, 1.0)
+
+    # Per-slab phase offset so veins break naturally at ashlar mortar joints (while tiling seamlessly!)
+    slab_id = np.where(is_burgundy, band_idx * 4 + burg_col, 16 + band_idx * 4 + cream_col)
+    rng = np.random.default_rng(296)
+    off_x = rng.uniform(0.0, float(W), 32).astype(np.float32)[slab_id % 32]
+    off_y = rng.uniform(0.0, float(H), 32).astype(np.float32)[slab_id % 32]
+    slab_tint = rng.uniform(0.94, 1.06, 32).astype(np.float32)[slab_id % 32]
+
+    # Sample 2-stage domain-warped marble fields per slab
+    sx_w = xx + off_x + 74.0 * w1x
+    sy_w = yy + off_y + 74.0 * w1y
+    v_a = _sample_periodic_bilinear(f_vein_a, sy_w, sx_w)
+    v_b = _sample_periodic_bilinear(f_vein_b, sy_w + 42.0 * (v_a - 0.5), sx_w - 42.0 * (v_a - 0.5))
+
+    # Crisp organic calcite vein ribbons (isolines of domain-warped fBm, zero regular sine stripes)
+    primary_vein = np.exp(-((v_b - 0.50) / 0.042) ** 2)
+    gold_vein = np.exp(-((v_b - 0.62) / 0.036) ** 2) * np.clip((v_a - 0.35) / 0.45, 0.0, 1.0)
+    fine_vein = np.exp(-((v_a - 0.46) / 0.025) ** 2) * 0.65
+    cloud = np.clip((v_a - 0.25) / 0.55, 0.0, 1.0)
+
+    # Rich Hungarian Siklós burgundy-ochre marble (RGB ~ 124, 58, 52)
+    burg_rgb = np.zeros((H, W, 3), dtype=np.float32)
+    burg_rgb[:, :, 0] = (118.0 + 20.0 * cloud + 8.0 * (n_micro - 0.5)) * slab_tint
+    burg_rgb[:, :, 1] = ( 54.0 + 14.0 * cloud + 6.0 * (n_micro - 0.5)) * slab_tint
+    burg_rgb[:, :, 2] = ( 48.0 + 12.0 * cloud + 5.0 * (n_micro - 0.5)) * slab_tint
+    # Pale rose-ivory calcite veins + warm gold-ochre mineral veins inside burgundy slabs
+    ivory_vcol = np.array([216.0, 198.0, 178.0], dtype=np.float32)[None, None, :]
+    ochre_vcol = np.array([186.0, 142.0,  82.0], dtype=np.float32)[None, None, :]
+    w_iv = np.clip(0.68 * primary_vein + 0.35 * fine_vein, 0.0, 0.82)[:, :, None]
+    w_oc = np.clip(0.72 * gold_vein, 0.0, 0.72)[:, :, None]
+    burg_rgb = burg_rgb * (1.0 - w_iv) + ivory_vcol * w_iv
+    burg_rgb = burg_rgb * (1.0 - w_oc) + ochre_vcol * w_oc
+
+    # Warm Süttő cream-ivory veined church marble (RGB ~ 214, 200, 176)
+    cream_rgb = np.zeros((H, W, 3), dtype=np.float32)
+    cream_rgb[:, :, 0] = (212.0 + 12.0 * (cloud - 0.5) + 6.0 * (n_micro - 0.5)) * slab_tint
+    cream_rgb[:, :, 1] = (198.0 + 12.0 * (cloud - 0.5) + 6.0 * (n_micro - 0.5)) * slab_tint
+    cream_rgb[:, :, 2] = (174.0 + 11.0 * (cloud - 0.5) + 5.0 * (n_micro - 0.5)) * slab_tint
+    # Subtle warm gold-ochre & taupe mineral veins inside cream slabs
+    taupe_vcol = np.array([154.0, 134.0, 112.0], dtype=np.float32)[None, None, :]
+    gold_cvcol = np.array([188.0, 152.0,  98.0], dtype=np.float32)[None, None, :]
+    wc_t = np.clip(0.50 * primary_vein + 0.32 * fine_vein, 0.0, 0.62)[:, :, None]
+    wc_g = np.clip(0.58 * gold_vein, 0.0, 0.58)[:, :, None]
+    cream_rgb = cream_rgb * (1.0 - wc_t) + taupe_vcol * wc_t
+    cream_rgb = cream_rgb * (1.0 - wc_g) + gold_cvcol * wc_g
+
+    # Slim inlaid antique-gold-ochre trim fillet along the horizontal course border
+    border_d = np.minimum(np.minimum(by, 256.0 - by), np.abs(by - 176.0))
+    inlay = np.exp(-((border_d - 6.0) / 1.8) ** 2) * grout
+    inlay_rgb = np.array([194.0, 162.0, 102.0], dtype=np.float32)[None, None, :]
+
+    rgb = np.where(is_burgundy[:, :, None], burg_rgb, cream_rgb)
+    rgb = rgb * (1.0 - 0.32 * inlay[:, :, None]) + inlay_rgb * (0.32 * inlay[:, :, None])
+
+    # Recessed mortar joint fill
+    grout_rgb = np.array([96.0, 84.0, 74.0], dtype=np.float32)[None, None, :]
+    rgb = rgb * grout[:, :, None] + grout_rgb * (1.0 - grout[:, :, None])
+
+    # Polished ashlar bevel heightfield + crisp joint AO
+    height = grout * (0.34 + 0.52 * bevel + 0.06 * primary_vein + 0.08 * n_micro) + 0.08 * inlay
+    ao = 0.56 + 0.44 * (grout * (0.78 + 0.22 * bevel))
+    return bake_relief(rgb, height * 2.5, strength=0.36, ao=ao)
+
+
+def tex_church_carved_oak() -> Image.Image:
+    """
+    Matthias Church deeply carved dark Gothic walnut/oak ecclesiastical woodwork (512x512):
+    2 rows x 4 columns of Gothic choir-stall wainscot panels featuring vertical linenfold flutes,
+    pointed Gothic blind-arch tracery heads, carved quatrefoil medallions, direction-matched
+    anisotropic oak woodgrain (RGB ~ 76, 48, 28), deep crevice AO, and bold Sobel relief.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+
+    # Anisotropic periodic woodgrain: vertical grain for stiles/panels, horizontal grain for rails
+    g_vert = _periodic_fbm_aniso(H, W, seed=301, specs=((36, 4, 0.36), (72, 8, 0.30), (144, 16, 0.20), (256, 32, 0.14)))
+    g_horz = _periodic_fbm_aniso(H, W, seed=302, specs=((4, 36, 0.36), (8, 72, 0.30), (16, 144, 0.20), (32, 256, 0.14)))
+    n_var = _periodic_fbm(H, W, seed=303, octaves=(4, 8, 16, 32), weights=(0.40, 0.30, 0.18, 0.12))
+
+    # 2 rows x 4 columns of Gothic wainscot panels (each bay 128px wide x 256px tall)
+    bw, bh = 128.0, 256.0
+    lx = np.mod(xx, bw)
+    ly = np.mod(yy, bh)
+    ax = np.abs(lx - 64.0)  # [0..64]
+
+    # Outer mortised stiles (ax >= 48) and horizontal rails (ly < 18 or ly > 238)
+    in_rail = (ly < 18.0) | (ly > 238.0)
+    in_stile = (ax >= 48.0) & (~in_rail)
+    in_frame = in_rail | in_stile
+
+    # Subtle joinery seam lines at panel edges & rail-to-stile mortises
+    stile_edge = np.minimum(lx, bw - lx)
+    rail_edge = np.minimum(ly, bh - ly)
+    joint_seam = np.clip(np.minimum(stile_edge, rail_edge) / 2.0, 0.0, 1.0)
+    # Pegged oak mortise dowels at stile/rail corners
+    d_peg = np.hypot(ax - 55.5, np.minimum(np.abs(ly - 9.0), np.abs(ly - 247.0)))
+    peg_h = np.sqrt(np.maximum(0.0, 1.0 - np.minimum(1.0, d_peg / 3.2) ** 2))
+
+    # Stepped chamfered inner frame moulding around the recessed panel [ax < 48, 18 <= ly <= 238]
+    dx_in = 48.0 - ax
+    dy_in = np.minimum(ly - 18.0, 238.0 - ly)
+    d_in = np.minimum(dx_in, dy_in)
+    in_panel = (dx_in > 0.0) & (dy_in > 0.0)
+    in_mould = in_panel & (d_in < 8.0)
+    mould_prof = np.where(in_mould, 0.42 + 0.48 * np.clip(1.0 - d_in / 8.0, 0.0, 1.0) ** 0.75, 0.0)
+
+    # Interior carved field: ax < 40, ly in [26..230]
+    in_field = in_panel & (d_in >= 8.0)
+
+    # --- UPPER SECTION (ly in [26..118]): Pointed Gothic Blind-Arch Tracery & Carved Quatrefoil ---
+    # Outer pointed equilateral arch springing at y=106, half-width 36, arch radius 68
+    hw_a, y_sp, r_a = 36.0, 106.0, 68.0
+    sdf_arch = np.where(
+        ly <= y_sp,
+        np.hypot(ax + (r_a - hw_a), ly - y_sp) - r_a,
+        ax - hw_a,
+    )
+    in_upper = in_field & (ly <= 118.0)
+    arch_rib = in_upper & (np.abs(sdf_arch) < 3.8)
+    # Twin pointed sub-arches inside the main blind arch + central mullion rib
+    ax_sub = np.abs(ax - 17.5)
+    sdf_sub = np.hypot(ax_sub + 14.5, ly - 110.0) - 29.0
+    sub_rib = in_upper & (sdf_arch < 0.0) & (np.abs(sdf_sub) < 2.8) & (ly <= 112.0) & (ly >= 82.0)
+    mull_rib = in_upper & (sdf_arch < 0.0) & (ax < 2.6) & (ly >= 96.0)
+    transom_rib = in_field & (np.abs(ly - 116.0) < 3.6)
+
+    # Carved Gothic quatrefoil medallion in the pointed arch head centered at (64, 66)
+    qx, qy = lx - 64.0, ly - 66.0
+    qr = np.hypot(qx, qy)
+    q_lobes = np.minimum(
+        np.minimum(np.hypot(qx - 7.5, qy), np.hypot(qx + 7.5, qy)),
+        np.minimum(np.hypot(qx, qy - 7.5), np.hypot(qx, qy + 7.5)),
+    )
+    q_ring = in_upper & (np.abs(qr - 16.5) < 2.6)
+    q_cusp = in_upper & (qr < 15.5) & (q_lobes > 6.0) & (qr > 3.5)
+    q_recess = in_upper & (qr < 15.5) & (~q_cusp)
+
+    # Spandrel carved trefoil niches outside the main arch in upper corners
+    sp_r = np.hypot(ax - 30.5, ly - 40.0)
+    sp_niche = in_upper & (sdf_arch > 4.2) & (sp_r < 7.8)
+
+    tracery_carve = arch_rib | sub_rib | mull_rib | transom_rib | q_ring | q_cusp
+    upper_recess = in_upper & (~tracery_carve)
+
+    # --- LOWER SECTION (ly in [120..230]): Traditional Gothic Linenfold Carving ---
+    in_linen = in_field & (ly >= 120.0)
+    # 3 crisp pleated vertical linenfold scrolls across the 80px inner panel width
+    # Fold envelope tapers into notched S-scroll folded ends near ly=126 and ly=224
+    scroll_y = np.clip(np.minimum(ly - 123.0, 227.0 - ly) / 14.0, 0.0, 1.0)
+    # Crisp pleated fold cross-section (3 vertical ridges + recessed flanking valleys)
+    fold_phase = (ax / 38.0) * 3.0 * np.pi
+    pleat_main = 0.5 + 0.5 * np.cos(fold_phase)
+    # Sharp carved linenfold ridge crest + double-lip scroll edge at top/bottom
+    pleat_sharp = pleat_main ** 0.72
+    scroll_lip = np.exp(-((np.minimum(np.abs(ly - 131.0), np.abs(ly - 219.0))) / 3.2) ** 2) * (0.4 + 0.6 * pleat_main)
+    linen_h = np.where(
+        in_linen,
+        0.22 + 0.56 * scroll_y * pleat_sharp + 0.16 * scroll_lip,
+        0.0,
+    )
+    # Deep shadow trough along linenfold valleys & behind scroll ends
+    linen_ao = np.where(
+        in_linen,
+        0.54 + 0.44 * scroll_y * (0.45 + 0.55 * pleat_sharp),
+        1.0,
+    )
+
+    # Composite architectural carving heightfield
+    height = np.where(in_frame, 0.88 * joint_seam + 0.14 * peg_h, 0.0)
+    height = np.where(in_mould, mould_prof, height)
+    height = np.where(upper_recess, 0.18 - 0.08 * q_recess.astype(np.float32) - 0.06 * sp_niche.astype(np.float32), height)
+    height = np.where(tracery_carve, 0.76, height)
+    height = np.where(in_linen, linen_h, height)
+
+    # Direction-matched oak woodgrain rings & fine pores
+    grain_raw = np.where(in_rail, g_horz, g_vert)
+    wood_rings = 0.5 + 0.5 * np.sin((grain_raw * 7.5 + 0.6 * n_var) * np.pi)
+    height = height + 0.06 * grain_raw + 0.03 * wood_rings
+
+    # Rich dark Gothic walnut/oak palette (base RGB ~ 76, 48, 28) with wax-burnished highlights on raised carvings
+    burnish = np.clip((height - 0.52) / 0.45, 0.0, 1.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 74.0 + 24.0 * burnish + 16.0 * (grain_raw - 0.5) + 8.0 * (wood_rings - 0.5) + 8.0 * (n_var - 0.5)
+    rgb[:, :, 1] = 46.0 + 18.0 * burnish + 11.0 * (grain_raw - 0.5) + 6.0 * (wood_rings - 0.5) + 6.0 * (n_var - 0.5)
+    rgb[:, :, 2] = 27.0 + 11.0 * burnish +  7.0 * (grain_raw - 0.5) + 4.0 * (wood_rings - 0.5) + 4.0 * (n_var - 0.5)
+
+    # Deep crevice AO inside recessed tracery, quatrefoil pockets, linenfold valleys & inner moulding shadow
+    ao = np.ones((H, W), dtype=np.float32)
+    ao = np.where(in_frame, 0.84 + 0.16 * joint_seam, ao)
+    ao = np.where(in_mould, 0.64 + 0.36 * np.clip(1.0 - d_in / 8.0, 0.0, 1.0), ao)
+    ao = np.where(upper_recess, 0.52 - 0.10 * q_recess.astype(np.float32) - 0.08 * sp_niche.astype(np.float32), ao)
+    ao = np.where(tracery_carve, 0.90, ao)
+    ao = np.where(in_linen, linen_ao, ao)
+    # Extra shadow right inside the recessed panel perimeter
+    inner_edge_ao = np.where(in_field, 0.72 + 0.28 * np.clip((d_in - 8.0) / 10.0, 0.0, 1.0), 1.0)
+    ao = np.clip(ao * inner_edge_ao, 0.38, 1.0)
+
+    return bake_relief(rgb, height * 3.0, strength=0.46, ao=ao)
+
+
 def main():
     img_out = os.path.join(BUILD_ROOT, "images")
     mat_out = os.path.join(BUILD_ROOT, "materials")
@@ -2440,7 +2912,7 @@ def main():
         src = Image.open(find_artifact_img(prefix))
         build_entry(mname, src, (512, 512), True, False, "world_opaque", sflag, CONTENTS_SOLID, tscale, seam_blend=True)
 
-    # 3. 29 Relief-Baked Custom Budapest Architectural & Landscape Materials (100% Zero Stock Dependencies!)
+    # 3. 32 Relief-Baked Custom Budapest Architectural & Landscape Materials (100% Zero Stock Dependencies!)
     procedural_specs = [
         ("budavar_trim_limestone",   tex_trim_limestone(),          (512, 256), SURF_ROCK,    (128, 64)),
         ("budavar_dark_oak",         tex_dark_oak(),                (512, 512), SURF_WOOD,    (128, 128)),
@@ -2465,12 +2937,15 @@ def main():
         ("budavar_zsolnay_hearth",   tex_zsolnay_hearth(),          (512, 512), SURF_BRICK,   (128, 128)),
         ("budavar_coffered_ceiling", tex_coffered_ceiling(),        (512, 512), SURF_PLASTER, (128, 128)),
         ("budavar_park_grass",       tex_park_grass(),              (512, 512), SURF_GRASS,   (256, 256)),
-        ("budavar_danube_water",     tex_danube_water(),            (512, 512), SURF_WATER,   (256, 256)),
+        ("budavar_danube_water",     tex_danube_water(),            (1024, 1024), SURF_WATER, (512, 512)),
         ("budavar_city_facade",      tex_city_facade(),             (512, 512), SURF_BRICK,   (192, 192)),
         ("budavar_parl_gothic",      tex_parliament_gothic(),       (512, 512), SURF_ROCK,    (128, 128)),
         ("budavar_parl_dome",        tex_parliament_dome(),         (512, 512), SURF_BRICK,   (96, 96)),
         ("budavar_bridge_pylon",     tex_bridge_pylon_ashlar(),     (512, 512), SURF_ROCK,    (128, 128)),
         ("budavar_bridge_truss",     tex_bridge_truss_iron(),       (512, 256), SURF_METAL,   (96, 48)),
+        ("budavar_church_gold",      tex_church_gilded_altar(),     (512, 512), SURF_METAL,   (64, 64)),
+        ("budavar_church_marble",    tex_church_polychrome_marble(),(512, 512), SURF_ROCK,    (96, 96)),
+        ("budavar_church_carved_oak",tex_church_carved_oak(),       (512, 512), SURF_WOOD,    (64, 64)),
     ]
     for mname, img, sz, sflag, tscale in procedural_specs:
         build_entry(mname, img, sz, True, False, "world_opaque", sflag, CONTENTS_SOLID, tscale, seam_blend=False)

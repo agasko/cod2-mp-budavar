@@ -24,6 +24,7 @@ All sealing hulls use structural flag 0; all decorative micro-brushes carry CoD2
 import math
 from d3dbsp_compiler import CoD2MapBuilder
 from statue_szent_istvan import add_st_stephen_statue, add_relief_panel
+from playable_statues_sdf import add_arpad_chieftain_statue
 
 # Surface-Nets voxel size (CoD units) for the sculpted St Stephen statue (1.2u -> ~25k triangles)
 STATUE_STEP = 1.2
@@ -379,18 +380,12 @@ def _add_arpad_guard_monument(
             m.add_detail_box(ox0, cy + dy, z_ground + 12.0, ox1, cy + dy + 4.0, z_ground + 46.0, mat_trim, visible_faces=(vfx, "ny", "py", "nz", "pz"), tex_scale=16.0, collide=False)
     # Tier 3: Overhanging pedestal cornice [z+48 .. z+56]
     m.add_detail_box(cx - 24.0, cy - 20.0, z_ground + 48.0, cx + 24.0, cy + 20.0, z_ground + 56.0, mat_trim, visible_faces=("nx", "px", "ny", "py", "nz", "pz"), tex_scale=32.0)
-    # Tier 4: Sculpted limestone/bronze Magyar Chieftain Warrior with Kite Shield & Spear! [z+56 .. z+128]
-    # Plinth block
+    # Tier 4: SDF-Sculpted Magyar Chieftain Warrior with Kite Shield, Spangenhelm & Spear! [z+64 .. z+142]
+    # Plinth block [z+56 .. z+64]
     m.add_detail_box(cx - 14.0, cy - 12.0, z_ground + 56.0, cx + 14.0, cy + 12.0, z_ground + 64.0, mat_stone, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
-    # Warrior legs & cloak body
-    m.add_detail_box(cx - 9.0, cy - 7.0, z_ground + 64.0, cx + 9.0, cy + 7.0, z_ground + 106.0, mat_bronze, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=32.0)
-    # Conical Magyar helmeted head
-    m.add_detail_box(cx - 5.0, cy - 5.0, z_ground + 106.0, cx + 5.0, cy + 5.0, z_ground + 118.0, mat_bronze, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-    m.add_detail_box(cx - 2.0, cy - 2.0, z_ground + 118.0, cx + 2.0, cy + 2.0, z_ground + 125.0, mat_stone, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=16.0, collide=False)
-    # Carved Magyar kite shield resting in front (-Y facing Tárnok utca / stairs)
-    m.add_detail_box(cx - 7.0, cy - 10.0, z_ground + 64.0, cx + 7.0, cy - 7.0, z_ground + 94.0, mat_trim, visible_faces=("nx", "px", "ny", "pz"), tex_scale=32.0, collide=False)
-    # Vertical chieftain lance / spear shaft on right side
-    m.add_detail_box(cx + 9.0, cy - 2.0, z_ground + 64.0, cx + 11.0, cy + 2.0, z_ground + 134.0, "duhoc_wood_beam1", visible_faces=("px", "ny", "py", "pz"), tex_scale_xy=(16.0, 64.0), collide=False)
+    add_arpad_chieftain_statue(m, cx, cy, z_ground + 64.0, facing="-y", mirror=(cx > 400.0))
+    # Invisible anti-clip box over warrior body so player can't walk inside the bronze mesh
+    m.add_box(cx - 10.0, cy - 9.0, z_ground + 64.0, cx + 10.0, cy + 9.0, z_ground + 124.0, mat_all="clip_player", render=False, detail=True)
 
 
 def _add_banner_with_3d_bracket_x(

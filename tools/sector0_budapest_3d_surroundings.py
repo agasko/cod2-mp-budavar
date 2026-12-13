@@ -204,42 +204,196 @@ def _build_danube_quays_and_valley_skirts(m: CoD2MapBuilder):
     R_OUTER = 4358.0  # Smooth circular rim strictly inside R <= 4380.0 < 4450.0
 
     # --- 2A. Continuous Curved S-Bend Danube River Sheet (Z ≈ -434.0, Y in [-4320..+4320]) ---
-    # Parameterize each cross-stream column s in [0..1] across its exact inscribed chord inside R_OUTER
-    nx_r, ny_r = 12, 58
+    # High-res 22x88 custom SmoothMesh (~3,654 tris) with river-aligned curvilinear UVs,
+    # quay/island shoreline depth darkening, bridge-deck/pier shadows, sunlit mid-channel shimmer & aerial haze.
+    from d3dbsp_compiler import SmoothMesh, resolve_material
+
+    nx_r, ny_r = 22, 88
     xg_r = np.zeros((nx_r, ny_r), dtype=np.float64)
     yg_r = np.zeros((nx_r, ny_r), dtype=np.float64)
     zg_r = np.zeros((nx_r, ny_r), dtype=np.float64)
+    u_r  = np.zeros((nx_r, ny_r), dtype=np.float64)
+    v_r  = np.zeros((nx_r, ny_r), dtype=np.float64)
+    ao_r = np.zeros((nx_r, ny_r), dtype=np.float64)
+    sh_r = np.zeros((nx_r, ny_r), dtype=np.float64)
 
     s_vals = np.linspace(0.0, 1.0, nx_r)
-    xb_n_ref, xp_n_ref = _danube_banks(3600.0)
-    xb_s_ref, xp_s_ref = _danube_banks(-3600.0)
+    r_lim = R_OUTER - 8.0  # 4350.0, strictly inside R <= 4370.0 < 4450.0 horizon ring
+
+    # Precompute exact bridge anchor geometry for deck & pier river shadows
+    xb_mg, xp_mg = _danube_banks(2290.0)
+    mg_buda_x = xb_mg - 26.0
+    mg_pest_x = xp_mg + 26.0
+    mg_apex_x = 0.5 * (xb_mg + xp_mg) - 8.0
+    xb_eb, xp_eb = _danube_banks(-1760.0)
+    river_piers = (
+        (1770.0, -220.0, 74.0),         # Széchenyi Chain Bridge Buda river pylon
+        (2210.0, -220.0, 74.0),         # Széchenyi Chain Bridge Pest river pylon
+        (mg_apex_x, 2416.0, 72.0),      # Margaret Bridge central V-apex pier
+        (xb_eb + 34.0, -1760.0, 62.0),  # Elizabeth Bridge Buda pier
+        (xp_eb - 34.0, -1760.0, 62.0),  # Elizabeth Bridge Pest pier
+    )
 
     for i, s in enumerate(s_vals):
-        xn_est = (1.0 - s) * (xb_n_ref - 20.0) + s * (xp_n_ref + 20.0)
-        xs_est = (1.0 - s) * (xb_s_ref - 20.0) + s * (xp_s_ref + 20.0)
-        y_max_s = min(4320.0, math.sqrt(max(400.0, R_OUTER * R_OUTER - xn_est * xn_est)) - 12.0)
-        y_min_s = max(-4320.0, -math.sqrt(max(400.0, R_OUTER * R_OUTER - xs_est * xs_est)) + 12.0)
+        # Fixed-point inscribed chord endpoints cleanly inside R_OUTER (zero boundary kinks)
+        y_max_s, y_min_s = 3600.0, -3600.0
+        for _ in range(4):
+            xb_hi, xp_hi = _danube_banks(y_max_s)
+            x_hi = (1.0 - s) * (xb_hi - 20.0) + s * (xp_hi + 20.0)
+            y_max_s = min(4320.0, math.sqrt(max(400.0, r_lim * r_lim - x_hi * x_hi)))
+            xb_lo, xp_lo = _danube_banks(y_min_s)
+            x_lo = (1.0 - s) * (xb_lo - 20.0) + s * (xp_lo + 20.0)
+            y_min_s = max(-4320.0, -math.sqrt(max(400.0, r_lim * r_lim - x_lo * x_lo)))
+
         ys_col = np.linspace(y_min_s, y_max_s, ny_r)
-        for j, yv in enumerate(ys_col):
-            xb, xp = _danube_banks(float(yv))
+        for j, yv_raw in enumerate(ys_col):
+            yv = float(yv_raw)
+            xb, xp = _danube_banks(yv)
             xv = (1.0 - s) * (xb - 20.0) + s * (xp + 20.0)
-            rv = math.hypot(xv, float(yv))
+            rv = math.hypot(xv, yv)
             if rv > R_OUTER:
                 scale = R_OUTER / rv
                 xv *= scale
                 yv *= scale
+                xb, xp = _danube_banks(yv)
+
             xg_r[i, j] = xv
             yg_r[i, j] = yv
-            # Subtle sunlit Danube current wave undulation centered at Z = -434.0
-            zg_r[i, j] = -434.0 + 0.45 * math.sin(yv / 190.0 + 2.4 * s) + 0.25 * math.cos(xv / 130.0)
+            # Subtle organic Danube swell centered at Z = -434.0 (safe above -435/-436 pier/hull bases)
+            zg_r[i, j] = (
+                -434.0
+                + 0.36 * math.sin(yv / 175.0 + 2.6 * s)
+                + 0.20 * math.cos(xv / 118.0 - yv / 310.0)
+                + 0.12 * math.sin((xv - 0.6 * yv) / 88.0)
+            )
 
-    xg_r, yg_r, zg_r = _ensure_positive_jacobian(xg_r, yg_r, zg_r)
-    m.add_terrain_heightfield(
-        xg_r, yg_r, zg_r, WATER,
-        uv_scale=256.0, lm_patch_tiles=12,
-        haze_rgb=HAZE_RGB, haze_start_r=1750.0, haze_end_r=4380.0,
-        max_haze=0.44, ao_strength=0.05, max_radius=4372.0,
+            # River-aligned curvilinear UVs: u across channel width, v smoothly along S-bend flow
+            x_center = 0.5 * (xb + xp)
+            u_r[i, j] = (xv - x_center) / 560.0
+            v_r[i, j] = -yv / 640.0
+
+            # 1) Buda & Pest stone quay shoreline ambient darkening (ao -> ~0.72 at embankments)
+            d_bank = min(max(0.0, xv - xb), max(0.0, xp - xv))
+            bank_dark = 1.0 - _smoothstep(d_bank / 115.0)
+
+            # 2) Margaret Island pointed teardrop shoreline darkening (Y in [2410..3805], edge < 90u)
+            isl_dark = 0.0
+            if 2320.0 <= yv <= 3895.0:
+                isl_t = max(0.0, min(1.0, (yv - 2420.0) / (3795.0 - 2420.0)))
+                isl_xc = x_center - 8.0
+                isl_hw = (
+                    212.0 * (math.sin(math.pi * isl_t) ** 0.78) * (0.86 + 0.22 * isl_t)
+                    if 2420.0 <= yv <= 3795.0
+                    else 0.0
+                )
+                dy_isl = 0.0 if 2420.0 <= yv <= 3795.0 else (2420.0 - yv if yv < 2420.0 else yv - 3795.0)
+                dx_isl = max(0.0, abs(xv - isl_xc) - (isl_hw + 10.0))
+                isl_dark = 1.0 - _smoothstep(math.hypot(dx_isl, dy_isl) / 90.0)
+            shore_dark = max(bank_dark, isl_dark)
+
+            # 3) Bridge-deck & river-pier ambient shadows (Chain Y=-220, V-bent Margaret Y≈+2360, Elizabeth Y=-1760)
+            sh_chain = math.exp(-((yv + 220.0) / 82.0) ** 2)
+            sh_eliz  = math.exp(-((yv + 1760.0) / 72.0) ** 2)
+            if xv <= mg_apex_x:
+                f_mg = max(0.0, min(1.0, (xv - mg_buda_x) / max(1.0, mg_apex_x - mg_buda_x)))
+            else:
+                f_mg = max(0.0, min(1.0, (mg_pest_x - xv) / max(1.0, mg_pest_x - mg_apex_x)))
+            y_mg_deck = 2282.0 + (2416.0 - 2282.0) * f_mg
+            sh_marg = math.exp(-((abs(yv - y_mg_deck) * 0.966) / 74.0) ** 2)
+            br_shadow = max(sh_chain, sh_marg, sh_eliz)
+
+            pier_shadow = 0.0
+            for px_p, py_p, pr_p in river_piers:
+                dp = math.hypot(xv - px_p, yv - py_p)
+                if dp < pr_p * 2.2:
+                    pier_shadow = max(pier_shadow, math.exp(-((dp / pr_p) ** 2)))
+
+            # 4) Organic sunlit sky-glint sheen band along open mid-channel (s ≈ 0.35..0.72)
+            s_ctr = 0.53 + 0.04 * math.sin(yv / 920.0)
+            sheen_band = math.exp(-((s - s_ctr) / 0.20) ** 2)
+            sheen_open = sheen_band * (1.0 - shore_dark) * (1.0 - 0.85 * br_shadow)
+            sheen_mod = 0.78 + 0.22 * (
+                0.5 + 0.5 * math.sin(yv / 280.0 + 1.8 * s) * math.cos(yv / 530.0 - 3.1 * s)
+            )
+            sh_r[i, j] = sheen_open
+
+            ao_open = 0.89 + 0.11 * sheen_open * sheen_mod
+            ao_val = ao_open * (1.0 - 0.19 * shore_dark) * (1.0 - 0.26 * br_shadow - 0.05 * pier_shadow)
+            ao_r[i, j] = max(0.60, min(1.0, ao_val))
+
+    # Build indexed triangle mesh & enforce strict CCW (+Z) winding with zero degenerate slivers
+    pos_r = np.stack([xg_r.ravel(), yg_r.ravel(), zg_r.ravel()], axis=1).astype(np.float64)
+    uv_r  = np.stack([u_r.ravel(), v_r.ravel()], axis=1).astype(np.float32)
+    ao_flat = ao_r.ravel().astype(np.float32)
+    sh_flat = sh_r.ravel().astype(np.float64)
+
+    # Bijective curvilinear lightmap UVs strictly inside [0.04, 0.96]^2 (100% patch utilization!)
+    lu_g = np.broadcast_to(0.04 + 0.92 * np.linspace(0.0, 1.0, nx_r)[:, None], (nx_r, ny_r))
+    lv_g = np.broadcast_to(0.04 + 0.92 * np.linspace(0.0, 1.0, ny_r)[None, :], (nx_r, ny_r))
+    lm_uv_r = np.stack([lu_g.ravel(), lv_g.ravel()], axis=1).astype(np.float32)
+
+    ii_r, jj_r = np.meshgrid(np.arange(nx_r - 1, dtype=np.int32), np.arange(ny_r - 1, dtype=np.int32), indexing="ij")
+    v00_r = (ii_r * ny_r + jj_r).ravel()
+    v10_r = ((ii_r + 1) * ny_r + jj_r).ravel()
+    v11_r = ((ii_r + 1) * ny_r + (jj_r + 1)).ravel()
+    v01_r = (ii_r * ny_r + (jj_r + 1)).ravel()
+    tris_r = np.concatenate([
+        np.stack([v00_r, v10_r, v11_r], axis=1),
+        np.stack([v00_r, v11_r, v01_r], axis=1),
+    ], axis=0)
+
+    cr_r = np.cross(pos_r[tris_r[:, 1]] - pos_r[tris_r[:, 0]], pos_r[tris_r[:, 2]] - pos_r[tris_r[:, 0]])
+    flip_r = cr_r[:, 2] < 0.0
+    if np.any(flip_r):
+        tris_r[flip_r, 1], tris_r[flip_r, 2] = tris_r[flip_r, 2].copy(), tris_r[flip_r, 1].copy()
+        cr_r[flip_r] = -cr_r[flip_r]
+    valid_r = (np.sum(cr_r * cr_r, axis=1) > 1.0e-3) & (cr_r[:, 2] > 1.0e-4)
+    tris_r = tris_r[valid_r]
+    cr_r = cr_r[valid_r]
+
+    # Smooth area-weighted vertex normals + subtle organic wave ripples (±0.025) & sunlit sheen tilt toward sundirection "-53 118 0"
+    nrm_r = np.zeros_like(pos_r, dtype=np.float64)
+    np.add.at(nrm_r, tris_r[:, 0], cr_r)
+    np.add.at(nrm_r, tris_r[:, 1], cr_r)
+    np.add.at(nrm_r, tris_r[:, 2], cr_r)
+    nlen_r = np.linalg.norm(nrm_r, axis=1, keepdims=True)
+    nrm_r = np.where(nlen_r > 1e-6, nrm_r / np.maximum(nlen_r, 1e-9), np.array([0.0, 0.0, 1.0]))
+
+    wx_r = (
+        0.016 * np.cos(pos_r[:, 0] / 95.0 + pos_r[:, 1] / 160.0)
+        + 0.009 * np.sin(pos_r[:, 0] / 52.0 - pos_r[:, 1] / 115.0)
     )
+    wy_r = (
+        0.016 * np.sin(pos_r[:, 1] / 135.0 - pos_r[:, 0] / 140.0)
+        + 0.009 * np.cos(pos_r[:, 1] / 78.0 + pos_r[:, 0] / 88.0)
+    )
+    # Sun horizontal direction (azimuth 118 deg: cos=-0.4695, sin=+0.8829)
+    glint_tilt = 0.022 * sh_flat
+    nrm_r[:, 0] += wx_r + glint_tilt * (-0.4695)
+    nrm_r[:, 1] += wy_r + glint_tilt * ( 0.8829)
+    nrm_r[:, 2] = np.maximum(nrm_r[:, 2], 0.96)
+    nrm_r /= np.linalg.norm(nrm_r, axis=1, keepdims=True)
+
+    # Radial aerial-perspective haze blend into HAZE_RGB (haze_start_r=1750, haze_end_r=4380, max_haze=0.46)
+    rad_r = np.hypot(pos_r[:, 0], pos_r[:, 1])
+    haze_r = (np.clip((rad_r - 1750.0) / (4380.0 - 1750.0), 0.0, 1.0) * 0.46).astype(np.float32)
+
+    m.smooth_meshes.append(SmoothMesh(
+        positions=pos_r.astype(np.float32),
+        normals=nrm_r.astype(np.float32),
+        uvs=uv_r,
+        lm_uvs_norm=lm_uv_r,
+        colors=np.full((pos_r.shape[0], 4), 255, dtype=np.uint8),
+        tris=tris_r.astype(np.int32),
+        material=resolve_material(WATER),
+        lm_patch_tiles=16,
+        unlit=False,
+        alpha_blend=False,
+        haze_rgb=HAZE_RGB,
+        vertex_ao=ao_flat,
+        vertex_haze=haze_r,
+        sector_id=m.current_sector,
+    ))
 
     # --- 2B. Smooth Curved Buda & Pest Stone River Embankments (Z = -436 .. -410) ---
     buda_wall_pts = []
