@@ -1,0 +1,60 @@
+[PASS] II.1   ident=b'IBSP' version=4
+[PASS] II.2   39 lumps, offset>=320 & %4==0 & in-file; bad=[]
+[PASS] II.3a  record-size divisibility bad=[]; lightbytes=4.0 pages
+[PASS] IV.1   51 BSP materials (<1024 global)
+[PASS] V.4    sky shaders: ['sky_toujane']
+[PASS] II.3b  lightmap pages=4 max lm idx=3
+[PASS] II.4   718 soups, max indexCount=21168, max vertCount=10000; over=[]
+[PASS] II.5   LIGHTMAP_NONE on non-sky soups: []
+[PASS] II.3c  soup vert/index/material ranges in bounds; bad=[]
+[PASS] II.6b  lightmap alpha bytes =255: 0.1%
+[PASS] II.7   49989 pts sorted=True low&2=0 colorIdx-oob=0 colors=4
+[WARN] II.7b  only 4 distinct lightgrid colors -> player/weapon lighting is flat (cosmetic)
+[PASS] II.8   1692 brushes, sides used 10273/10273; bad=[]
+[PASS] I.6    axial order=minmax-pairs; brushes with AABB dim <1u: 0 []
+[PASS] I.8    nodes=29 leafs=26
+[PASS] VI.models inline models=6
+[PASS] I.10   PVS len=16 numClusters=1 rowBytes=8
+[PASS] III.11a entity lump NUL terminated
+[PASS] III.11b non-ASCII bytes in entities: 0
+[PASS] III.11c worldspawn first=True; classname-not-first=[]; >=64 keys=[]; dup keys=[]
+[PASS] III.4  mp_dm_spawn=16, mp_tdm_spawn=20, mp_sd_spawn_attacker=10, mp_sd_spawn_defender=10, mp_ctf_spawn_allied=10, mp_ctf_spawn_axis=10
+[PASS] III.5  mp_global_intermission=1
+[PASS] III.7  bombzone: n=2 origin+brushmodel=True A@344.0 888.0 100.0; B@392.0 -888.0 40.0
+[PASS] III.7  bombtrigger: n=1 origin+brushmodel=True @0.0 0.0 -416.0
+[PASS] III.7  allied_flag: n=1 origin+brushmodel=True @240 1152 64
+[PASS] III.7  axis_flag: n=1 origin+brushmodel=True @192 -1184 0
+[PASS] III.7c bombzone *1: origin=[344.0, 888.0, 100.0] local bounds=(-56.0, -56.0, -36.0)..(56.0, 56.0, 36.0) -> effective world centre=[344.0, 888.0, 100.0]
+[PASS] III.7c bombzone *2: origin=[392.0, -888.0, 40.0] local bounds=(-72.0, -72.0, -40.0)..(72.0, 72.0, 40.0) -> effective world centre=[392.0, -888.0, 40.0]
+[PASS] III.7c bombtrigger *3: origin=[0.0, 0.0, -416.0] local bounds=(-32.0, -32.0, -24.0)..(32.0, 32.0, 24.0) -> effective world centre=[0.0, 0.0, -416.0]
+[PASS] III.7c allied_flag *4: origin=[240.0, 1152.0, 64.0] local bounds=(-32.0, -32.0, 0.0)..(32.0, 32.0, 72.0) -> effective world centre=[240.0, 1152.0, 100.0]
+[PASS] III.7c axis_flag *5: origin=[192.0, -1184.0, 0.0] local bounds=(-32.0, -32.0, 0.0)..(32.0, 32.0, 72.0) -> effective world centre=[192.0, -1184.0, 36.0]
+[PASS] III.7b bombzone labels=['A', 'B']
+[PASS] I.2    entities at (0,0,0): []
+[PASS] III.10 109 map entities; SP node/actor=[]
+[PASS] V.1    26 models; missing xmodel/ prefix=[]
+[PASS] III.10b unique xmodels=13; modelscale<=0=[]
+[PASS] III.6a spawns whose 32x32x70 box (16u clearance) hits solid: 0 []
+[PASS] III.6b spawns without collidable floor within 24u below: 0 []
+[PASS] I.7    patchDef count=0
+[PASS] I.9    origin brushes in worldspawn: 0; in brush entities: 5
+[PASS] IV.6   100 entries; non-deflate=[]
+[PASS] IV.7   uppercase/space names=[]; iwd name=zzz_mp_budavar.iwd
+[PASS] IV.5   stock override paths=[]
+[PASS] IV.3a  image paths >=64 chars: []
+[PASS] IV.3b  47 iwi; bad=[]
+[PASS] IV.4   BSP materials neither in iwd nor stock list: []
+[PASS] IV.2   techsets {'phong_replace': 42, 'phong_blend': 4, '2d': 1}; not found in vcod dx7 section: []
+[PASS] III.3  _fx::main() before _load::main()
+[PASS] III.2  loops=0 waits=0
+[PASS] IV.4b  all loadfx used by stock MP mp_burgundy: [True, True]
+[PASS] III.9  loadfx=['fx/fire/tank_fire_engine.efx', 'fx/misc/fogbank_small_duhoc.efx']
+[PASS] III.11d loopfx calls=2 (4th up-vector arg)
+[PASS] V.1b   GSC model refs=[]
+[PASS] III.8  HQ radios spawned in GSC=True; in BSP=False
+[INFO] III.1  GSC lines=45; requires in-game test with developer 1/logfile 2
+[PASS] IV.8   mp/mp_budavar.arena ascii=True size=90
+[PASS] IV.8   sun/mp_budavar.sun ascii=True size=576
+[PASS] IV.8   maps/mp/mp_budavar.csv ascii=True size=36
+
+SUMMARY: Counter({'PASS': 56, 'WARN': 1, 'INFO': 1})

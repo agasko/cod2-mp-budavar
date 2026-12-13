@@ -1899,6 +1899,488 @@ def tex_city_facade() -> Image.Image:
     return bake_relief(rgb, height * 2.4, strength=0.38, ao=ao)
 
 
+def tex_parliament_gothic() -> Image.Image:
+    """
+    Steindl Imre Neo-Gothic Országház (Hungarian Parliament) facade (512x512):
+    Warm golden-ivory Bihari/Sóskút limestone (RGB ~ 226, 212, 182), 2 stories x 4 bays
+    of pointed Gothic lancet windows with recessed dark leaded glass (RGB ~ 26, 34, 44),
+    slender stone mullions, quatrefoil rosette tracery, horizontal moulded Gothic
+    stringcourses, carved spandrel/dado reliefs, and crisp Sobel normal + AO baking.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=241)
+    n2 = _periodic_fbm(H, W, seed=242, octaves=(16, 32, 64, 128), weights=(0.35, 0.30, 0.20, 0.15))
+
+    # 2 stories x 4 bays (each bay 128 px wide x 256 px tall)
+    bw, bh = 128.0, 256.0
+    lx = np.mod(xx, bw)
+    ly = np.mod(yy, bh)
+    ax = np.abs(lx - 64.0)  # symmetric distance from bay centerline [0..64]
+
+    # Fine ashlar limestone coursing across wall background (16 courses per 512px)
+    ch_ash = 32.0
+    r_ash = np.floor(yy / ch_ash).astype(np.int32)
+    sx_ash = np.mod(xx + (r_ash % 2) * 32.0, W)
+    c_ash = np.floor(sx_ash / 64.0).astype(np.int32)
+    d_ash = np.minimum(
+        np.minimum(np.mod(sx_ash, 64.0), 64.0 - np.mod(sx_ash, 64.0)),
+        np.minimum(np.mod(yy, ch_ash), ch_ash - np.mod(yy, ch_ash)),
+    )
+    ash_mortar = np.clip(d_ash / 2.2, 0.0, 1.0)
+    rng = np.random.default_rng(243)
+    ash_tint = rng.uniform(0.96, 1.04, (16, 8)).astype(np.float32)[r_ash % 16, c_ash % 8]
+
+    # Horizontal moulded Gothic stringcourses at story top/bottom (seamless across ly=0/256)
+    dy_story = np.minimum(ly, bh - ly)
+    in_stringcourse = dy_story < 14.0
+    prof_string = np.where(
+        in_stringcourse,
+        0.55 + 0.45 * np.cos(dy_story * np.pi / 14.0),
+        0.0,
+    )
+    under_drip_ao = 1.0 - 0.22 * np.exp(-((ly - 15.5) / 3.2) ** 2)
+
+    # Slender clustered Gothic buttress shafts between bays (ax > 52 -> 24px total pier width)
+    in_pier = ax > 52.0
+    pier_t = np.clip((ax - 52.0) / 12.0, 0.0, 1.0)
+    prof_pier = np.where(in_pier, 0.45 + 0.55 * np.sin(pier_t * np.pi * 0.85 + 0.15 * np.pi), 0.0)
+    # Pier capital/ring moldings where buttresses meet stringcourses & arch springing
+    pier_ring = in_pier & ((np.abs(ly - 18.0) < 3.5) | (np.abs(ly - 98.0) < 3.0) | (np.abs(ly - 202.0) < 3.5))
+
+    # Pointed Gothic equilateral lancet arch opening:
+    # Half-width hw=36, springing at y_spring=98, sill at y_sill=196, pointed arch radius R=80
+    hw, y_spring, y_sill, r_arch = 36.0, 98.0, 196.0, 80.0
+    dx_c = r_arch - hw  # 44.0
+    sdf_win = np.where(
+        ly <= y_spring,
+        np.hypot(ax + dx_c, ly - y_spring) - r_arch,
+        np.maximum(ax - hw, ly - y_sill),
+    )
+    in_opening = (sdf_win < 0.0) & (ly <= y_sill)
+
+    # Stepped moulded Gothic archivolt & jamb colonnettes around the lancet opening
+    in_archivolt = (sdf_win >= 0.0) & (sdf_win <= 10.5) & (ly <= y_sill + 2.0)
+    arch_t = np.clip(sdf_win / 10.5, 0.0, 1.0)
+    prof_archivolt = np.where(
+        in_archivolt,
+        0.38 + 0.36 * np.sin(arch_t * 2.0 * np.pi) ** 2 + 0.22 * (1.0 - arch_t),
+        0.0,
+    )
+    # Crocketed Gothic gable hood-mould / finial rising to stringcourse above apex
+    gable_line = np.abs((ly - 15.0) - 1.55 * ax)
+    in_finial = ((gable_line < 3.2) & (ly >= 14.0) & (ly <= 82.0) & (sdf_win > 8.0)) | (
+        (ax < 3.5) & (ly >= 14.0) & (ly <= 29.0) & (sdf_win >= 0.0)
+    )
+
+    # Sloped limestone window sill & dado blind Gothic trefoil arcade below sill (ly in [196..242])
+    in_sill = (ly > y_sill) & (ly <= 207.0) & (ax <= 44.0)
+    prof_sill = np.where(in_sill, 0.72 - 0.30 * ((ly - y_sill) / 11.0), 0.0)
+
+    # 3 miniature sunken blind Gothic panels in the apron dado [211..239]
+    dado_px = np.abs(np.mod(lx - 20.5, 29.0) - 14.5)
+    in_dado_frame = (ly >= 210.0) & (ly <= 240.0) & (ax <= 43.5)
+    dado_arch_sdf = np.where(
+        ly <= 220.0,
+        np.hypot(dado_px + 9.0, ly - 220.0) - 19.5,
+        np.maximum(dado_px - 10.5, ly - 237.0),
+    )
+    in_dado_recess = in_dado_frame & (dado_arch_sdf < 0.0)
+
+    # Carved spandrel blind trefoil medallions in upper corners outside archivolt
+    sp_r = np.hypot(ax - 39.0, ly - 36.0)
+    sp_ang = np.arctan2(ly - 36.0, ax - 39.0)
+    in_spandrel_ring = (np.abs(sp_r - 9.0) < 2.2) & (sdf_win > 11.0)
+    in_spandrel_recess = (sp_r < 7.2 + 1.4 * np.cos(3.0 * sp_ang)) & (sdf_win > 11.0)
+
+    # Stone tracery INSIDE the pointed Gothic window opening:
+    # 1) Outer stone sub-frame, 2) central slender mullion, 3) twin pointed sub-arches,
+    # 4) horizontal moulded transom, 5) pierced quatrefoil rosette in the pointed tympanum head
+    tr_outer = sdf_win > -3.2
+    tr_mullion = (ax < 2.8) & (ly >= 98.0) & (ly <= y_sill)
+    ax_sub = np.abs(ax - 18.0)
+    sdf_sub = np.hypot(ax_sub + 18.0, ly - 104.0) - 33.2
+    tr_subarch = (np.abs(sdf_sub) < 2.5) & (ly <= 104.0) & (ly >= 76.0)
+    tr_transom = (np.abs(ly - 148.0) < 2.5) | (
+        (np.abs(np.hypot(ax_sub + 18.0, ly - 160.0) - 33.2) < 2.0) & (ly > 148.0) & (ly <= 160.0)
+    )
+
+    # Quatrefoil rosette centered at (64, 63) in the pointed arch head
+    rx, ry = lx - 64.0, ly - 63.0
+    rr = np.hypot(rx, ry)
+    tr_rose_ring = np.abs(rr - 17.2) < 2.7
+    d_lobes = np.minimum(
+        np.minimum(np.hypot(rx - 7.0, ry), np.hypot(rx + 7.0, ry)),
+        np.minimum(np.hypot(rx, ry - 7.0), np.hypot(rx, ry + 7.0)),
+    )
+    in_rose_disc = rr <= 17.2
+    rose_glass_hole = in_rose_disc & ((d_lobes < 5.6) | (rr < 3.6))
+    tr_rose_cusps = in_rose_disc & (~rose_glass_hole)
+
+    is_tracery = in_opening & (tr_outer | tr_mullion | tr_subarch | tr_transom | tr_rose_ring | tr_rose_cusps)
+    is_glass = in_opening & (~is_tracery)
+
+    # Warm golden-ivory Bihari/Sóskút limestone palette (RGB ~ 226, 212, 182)
+    stone_rgb = np.zeros((H, W, 3), dtype=np.float32)
+    stone_rgb[:, :, 0] = (226.0 * ash_tint + 14.0 * (n1 - 0.5) + 8.0 * (n2 - 0.5))
+    stone_rgb[:, :, 1] = (212.0 * ash_tint + 13.0 * (n1 - 0.5) + 7.0 * (n2 - 0.5))
+    stone_rgb[:, :, 2] = (182.0 * ash_tint + 12.0 * (n1 - 0.5) + 6.0 * (n2 - 0.5))
+
+    mortar_rgb = np.array([196.0, 182.0, 152.0], dtype=np.float32)[None, None, :]
+    wall_only = (~in_stringcourse) & (~in_pier) & (~in_archivolt) & (~in_sill) & (~in_opening)
+    mortar_w = np.where(wall_only, 1.0 - ash_mortar, 0.0)[:, :, None]
+    stone_rgb = stone_rgb * (1.0 - 0.65 * mortar_w) + mortar_rgb * (0.65 * mortar_w)
+
+    # Slightly brighter dressed carving stone on stringcourses, archivolts, mullions & rosette tracery
+    carved_mask = (in_stringcourse | in_pier | in_archivolt | in_sill | in_finial | is_tracery | in_spandrel_ring)
+    carved_rgb = np.stack([
+        232.0 + 10.0 * (n2 - 0.5),
+        218.0 + 9.0 * (n2 - 0.5),
+        190.0 + 8.0 * (n2 - 0.5),
+    ], axis=-1)
+    stone_rgb = np.where(carved_mask[:, :, None], carved_rgb, stone_rgb)
+
+    # Subtle shadow tint inside blind dado & spandrel recesses
+    recess_carve = in_dado_recess | in_spandrel_recess
+    stone_rgb = np.where(recess_carve[:, :, None], stone_rgb * 0.88, stone_rgb)
+
+    # Recessed dark leaded Gothic glass (RGB ~ 26, 34, 44) with diamond quarry cames & subtle sky glint
+    ug = np.mod((xx + yy) / 14.0, 1.0)
+    vg = np.mod((xx - yy + 512.0) / 14.0, 1.0)
+    lead_came = (np.minimum(np.minimum(ug, 1.0 - ug), np.minimum(vg, 1.0 - vg)) < 0.09).astype(np.float32)
+    sky_glint = np.clip(1.0 - np.abs(((lx / bw) + (ly / bh)) - 0.78) * 2.4, 0.0, 1.0) ** 2
+    glass_rgb = np.zeros((H, W, 3), dtype=np.float32)
+    glass_rgb[:, :, 0] = 25.0 + 14.0 * sky_glint + 4.0 * (n1 - 0.5)
+    glass_rgb[:, :, 1] = 33.0 + 18.0 * sky_glint + 5.0 * (n1 - 0.5)
+    glass_rgb[:, :, 2] = 43.0 + 22.0 * sky_glint + 6.0 * (n1 - 0.5)
+    came_rgb = np.array([15.0, 19.0, 24.0], dtype=np.float32)[None, None, :]
+    glass_rgb = glass_rgb * (1.0 - 0.75 * lead_came[:, :, None]) + came_rgb * (0.75 * lead_came[:, :, None])
+
+    rgb = np.where(is_glass[:, :, None], glass_rgb, stone_rgb)
+
+    # Multi-level architectural heightfield & AO for crisp Sobel sunlight baking
+    height = (
+        0.52
+        + 0.06 * ash_mortar * wall_only.astype(np.float32)
+        + 0.36 * prof_string
+        + 0.34 * prof_pier
+        + 0.14 * pier_ring.astype(np.float32)
+        + 0.28 * prof_archivolt
+        + 0.24 * in_finial.astype(np.float32)
+        + 0.30 * prof_sill
+        + 0.16 * in_spandrel_ring.astype(np.float32)
+        - 0.18 * recess_carve.astype(np.float32)
+        - 0.14 * is_tracery.astype(np.float32)
+        - 0.44 * is_glass.astype(np.float32)
+        + 0.07 * n1
+        + 0.05 * n2
+    )
+    # Deep recessed shadow inside glass perimeter & under mouldings
+    glass_edge_ao = np.where(is_glass, 0.62 + 0.24 * np.clip(-sdf_win / 12.0, 0.0, 1.0), 1.0)
+    ao = (
+        under_drip_ao
+        * glass_edge_ao
+        * np.where(recess_carve, 0.80, 1.0)
+        * np.where(is_tracery, 0.90, 1.0)
+        * (0.93 + 0.07 * ash_mortar)
+    )
+    return bake_relief(rgb, height * 2.8, strength=0.42, ao=ao)
+
+
+def tex_parliament_dome() -> Image.Image:
+    """
+    Hungarian Parliament Neo-Gothic dome roofing (512x512):
+    Rich terracotta-copper red fish-scale slate tiles (RGB ~ 154, 64, 50) with warm
+    weathered mineral variation, periodic vertical standing-seam metallic rib lines,
+    horizontal coursing bands, and crisp Sobel normal + AO relief.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=251)
+    n2 = _periodic_fbm(H, W, seed=252, octaves=(16, 32, 64, 128), weights=(0.35, 0.30, 0.20, 0.15))
+
+    # 16 rows x 16 cols of scalloped fish-scale tiles (32x32 px cell, staggered running bond)
+    rows, cols = 16, 16
+    rh, cw = H / rows, W / cols
+    r = np.floor(yy / rh).astype(np.int32)
+    ly = np.mod(yy, rh) / rh  # [0, 1)
+
+    sx_cur = np.mod(xx + (r % 2) * (cw * 0.5), W)
+    c_cur = np.floor(sx_cur / cw).astype(np.int32)
+    lx_cur = np.mod(sx_cur, cw) / cw
+
+    # Overhanging curved fish-scale tail from row (r - 1) above (seamless across row boundary)
+    r_prev = (r - 1) % rows
+    sx_prev = np.mod(xx + (r_prev % 2) * (cw * 0.5), W)
+    c_prev = np.floor(sx_prev / cw).astype(np.int32)
+    lx_prev = np.mod(sx_prev, cw) / cw
+
+    y_lip = 0.06 + 0.28 * np.sin(np.clip(lx_prev, 0.0, 1.0) * np.pi)
+    in_upper_scale = ly < y_lip
+
+    tile_r = np.where(in_upper_scale, r_prev, r % rows)
+    tile_c = np.where(in_upper_scale, c_prev, c_cur % cols)
+    tile_lx = np.where(in_upper_scale, lx_prev, lx_cur)
+    # Continuous vertical coordinate along each individual scale [0 .. 1]
+    tile_t = np.where(in_upper_scale, (1.0 + ly) / 1.34, ly / 1.34)
+
+    side_gap = np.clip(np.minimum(tile_lx, 1.0 - tile_lx) / 0.075, 0.0, 1.0)
+    lip_dist = ly - y_lip
+    under_lip_shadow = np.where(in_upper_scale, 1.0, np.clip(lip_dist / 0.18, 0.0, 1.0))
+    lip_bevel = np.where(in_upper_scale, np.clip((y_lip - ly) / 0.07, 0.0, 1.0), 1.0)
+
+    rng = np.random.default_rng(253)
+    ttint = rng.uniform(0.90, 1.11, (rows, cols)).astype(np.float32)[tile_r % rows, tile_c % cols]
+
+    # Rich terracotta-copper red base (RGB ~ 154, 64, 50) + warm weathered mineral variation
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 158.0 * ttint + 18.0 * (n1 - 0.5) + 10.0 * (n2 - 0.5)
+    rgb[:, :, 1] =  66.0 * ttint + 11.0 * (n1 - 0.5) +  6.0 * (n2 - 0.5)
+    rgb[:, :, 2] =  52.0 * ttint +  9.0 * (n1 - 0.5) +  5.0 * (n2 - 0.5)
+
+    # Subtle warm copper-oxide mineral patina on weathered edges
+    patina = np.clip((n1 - 0.64) / 0.36, 0.0, 1.0) * 0.22
+    rgb[:, :, 0] = rgb[:, :, 0] * (1.0 - patina) + 132.0 * patina
+    rgb[:, :, 1] = rgb[:, :, 1] * (1.0 - patina) +  84.0 * patina
+    rgb[:, :, 2] = rgb[:, :, 2] * (1.0 - patina) +  70.0 * patina
+
+    # Periodic horizontal batten / coursing trim every 4 courses (128 px)
+    hy_band = np.minimum(np.mod(yy, 128.0), 128.0 - np.mod(yy, 128.0))
+    in_hband = hy_band < 3.5
+    hband_w = np.clip((3.5 - hy_band) / 2.5, 0.0, 1.0)
+
+    # 4 periodic vertical standing-seam metallic dome ribs across 512 px (every 128 px)
+    rx_rib = np.minimum(np.mod(xx + 64.0, 128.0), 128.0 - np.mod(xx + 64.0, 128.0))
+    rib_mask = np.clip((8.0 - rx_rib) / 2.2, 0.0, 1.0)
+    rib_prof = np.clip((8.0 - rx_rib) / 8.0, 0.0, 1.0) ** 0.72 + 0.22 * np.clip((2.8 - rx_rib) / 2.8, 0.0, 1.0)
+    # Standing-seam clamp clips every 64 px along the vertical ribs
+    clip_y = np.minimum(np.mod(yy + 32.0, 64.0), 64.0 - np.mod(yy + 32.0, 64.0))
+    rib_clip = np.clip((4.5 - clip_y) / 2.0, 0.0, 1.0) * np.clip((9.0 - rx_rib) / 2.0, 0.0, 1.0)
+    rib_trough_ao = 1.0 - 0.30 * np.exp(-((rx_rib - 9.0) / 3.2) ** 2)
+
+    rib_rgb = np.stack([
+        144.0 + 18.0 * rib_prof + 10.0 * (n2 - 0.5),
+        62.0  + 10.0 * rib_prof +  6.0 * (n2 - 0.5),
+        50.0  +  8.0 * rib_prof +  5.0 * (n2 - 0.5),
+    ], axis=-1)
+    rgb = rgb * (1.0 - 0.45 * hband_w[:, :, None]) + rib_rgb * (0.45 * hband_w[:, :, None])
+    tot_rib = np.clip(rib_mask + 0.65 * rib_clip, 0.0, 1.0)
+    rgb = rgb * (1.0 - tot_rib[:, :, None]) + rib_rgb * tot_rib[:, :, None]
+
+    scale_h = (0.35 + 0.45 * tile_t) * (0.30 + 0.70 * side_gap) * (0.75 + 0.25 * lip_bevel)
+    height = (
+        scale_h * (1.0 - rib_mask)
+        + 0.22 * hband_w * (1.0 - rib_mask)
+        + 1.08 * rib_prof * rib_mask
+        + 0.20 * rib_clip
+        + 0.12 * n2
+    )
+    ao_scales = (0.54 + 0.46 * under_lip_shadow) * (0.74 + 0.26 * side_gap)
+    ao = (ao_scales * (1.0 - rib_mask) + 0.96 * rib_mask) * rib_trough_ao * (1.0 - 0.14 * in_hband.astype(np.float32) * (1.0 - rib_mask))
+    return bake_relief(rgb, height * 2.9, strength=0.45, ao=ao)
+
+
+def tex_bridge_pylon_ashlar() -> Image.Image:
+    """
+    William Tierney Clark Neo-Classical Széchenyi Chain Bridge pylon masonry (512x512):
+    Heavy chamfered rusticated granite/limestone ashlar courses (RGB ~ 196, 188, 172),
+    deep recessed shadow joints, classical moulded dentil/frieze band at top,
+    subtle river-stone mineral grain, and crisp Sobel normal + AO baking.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=261)
+    n2 = _periodic_fbm(H, W, seed=262, octaves=(16, 32, 64, 128), weights=(0.30, 0.30, 0.25, 0.15))
+    n_speck = _periodic_fbm(H, W, seed=263, octaves=(32, 64, 128, 256), weights=(0.25, 0.30, 0.25, 0.20))
+
+    # 8 courses of 64 px height: Course 0 (yy in [0..64)) is the Neo-Classical dentil/frieze cornice,
+    # Courses 1..7 (yy in [64..512)) are heavy chamfered rusticated ashlar blocks (4 blocks/course)
+    ch, bw = 64.0, 128.0
+    row = np.floor(yy / ch).astype(np.int32)
+    sx = np.mod(xx + (row % 2) * (bw * 0.5), W)
+    col = np.floor(sx / bw).astype(np.int32)
+    lx = np.mod(sx, bw)
+    ly = np.mod(yy, ch)
+
+    dist_e = np.minimum(np.minimum(lx, bw - lx), np.minimum(ly, ch - ly))
+    # Deep 4px rusticated shadow channel + wide 10px 45-degree bevelled chamfer
+    joint_mask = np.clip((dist_e - 3.2) / 1.8, 0.0, 1.0)
+    chamfer = np.clip((dist_e - 4.0) / 10.5, 0.0, 1.0)
+    # Bush-hammered / picked central rusticated boss face
+    chisel = 0.5 + 0.5 * np.sin(yy * 2.0 * np.pi / 8.0 + 2.4 * n1)
+    ashlar_h = joint_mask * (0.14 + 0.74 * chamfer + 0.08 * n_speck + 0.04 * chisel)
+    ashlar_ao = 0.46 + 0.54 * (joint_mask * (0.72 + 0.28 * chamfer))
+
+    # Classical moulded dentil & frieze band in top band (yy < 64)
+    in_frieze = yy < 64.0
+    # Upper corona molding [3..17], dentil row [18..39] (16 dentils across 512px -> 32px pitch),
+    # lower taenia/architrave molding [40..59], recessed bed joints [0..3] & [59..64]
+    dent_x = np.mod(xx, 32.0)
+    in_dent_tooth = (yy >= 19.0) & (yy <= 38.0) & (dent_x >= 5.5) & (dent_x <= 26.5)
+    in_dent_band = (yy >= 18.0) & (yy <= 39.0)
+    frieze_vjoint = np.clip((np.minimum(np.mod(xx, 128.0), 128.0 - np.mod(xx, 128.0)) - 1.5) / 1.8, 0.0, 1.0)
+
+    corona_h = np.where((yy >= 3.0) & (yy < 18.0), 0.78 + 0.22 * np.sin((yy - 3.0) / 15.0 * np.pi), 0.0)
+    dent_h = np.where(in_dent_tooth, 0.88, np.where(in_dent_band, 0.20, 0.0))
+    taenia_h = np.where((yy > 39.0) & (yy <= 59.0), 0.68 + 0.18 * np.cos((yy - 49.0) / 10.0 * np.pi), 0.0)
+    frieze_bed = ((yy >= 3.0) & (yy <= 59.0)).astype(np.float32)
+    frieze_h = (corona_h + dent_h + taenia_h) * (0.86 + 0.14 * frieze_vjoint) + 0.05 * n_speck
+    frieze_ao = np.where(
+        ~frieze_bed.astype(bool),
+        0.48,
+        np.where(in_dent_band & (~in_dent_tooth), 0.54, 0.88 + 0.12 * frieze_vjoint),
+    )
+
+    rng = np.random.default_rng(264)
+    btint = rng.uniform(0.94, 1.06, (8, 4)).astype(np.float32)[row % 8, col % 4]
+    btint = np.where(in_frieze, 1.02, btint)
+
+    # Granite/limestone palette (RGB ~ 196, 188, 172) + fine mineral speckle
+    stone_rgb = np.zeros((H, W, 3), dtype=np.float32)
+    grain = 14.0 * (n1 - 0.5) + 10.0 * (n2 - 0.5) + 10.0 * (n_speck - 0.5)
+    stone_rgb[:, :, 0] = 200.0 * btint + grain
+    stone_rgb[:, :, 1] = 192.0 * btint + grain * 0.96
+    stone_rgb[:, :, 2] = 176.0 * btint + grain * 0.90
+
+    joint_rgb = np.array([102.0, 98.0, 90.0], dtype=np.float32)[None, None, :]
+    use_joint = np.where(in_frieze, frieze_bed * (0.45 + 0.55 * np.where(in_dent_band & (~in_dent_tooth), 0.25, 1.0)), joint_mask)
+    rgb = stone_rgb * use_joint[:, :, None] + joint_rgb * (1.0 - use_joint[:, :, None])
+
+    height = np.where(in_frieze, frieze_h, ashlar_h) + 0.04 * n1
+    ao = np.where(in_frieze, frieze_ao, ashlar_ao)
+    return bake_relief(rgb, height * 3.1, strength=0.44, ao=ao)
+
+
+def tex_bridge_truss_iron() -> Image.Image:
+    """
+    Széchenyi Chain Bridge & Danube bridges cast-iron stiffening X-lattice girder (512x256):
+    Raised painted anthracite/historic iron-grey (RGB ~ 62, 68, 74) top/bottom chords,
+    vertical posts, crisp 45-degree diagonal X-lattice bars, corner gusset plates,
+    diamond central rosette bosses & rivet heads over a deeply shadowed recessed dark
+    river-slate interior (RGB ~ 20, 25, 32) with bold Sobel normal + AO relief.
+    """
+    W, H = 512, 256
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=271, octaves=(8, 16, 32, 64), weights=(0.35, 0.30, 0.20, 0.15))
+    n2 = _periodic_fbm(H, W, seed=272, octaves=(32, 64, 128), weights=(0.40, 0.35, 0.25))
+
+    # 2 square 256x256 X-lattice bays across 512x256 (exact 1:1 world aspect at tex_scale 96x48)
+    bw = 256.0
+    lx = np.mod(xx, bw)
+    ly = yy
+    rx = lx - 128.0
+    ry = ly - 128.0
+
+    # Heavy top & bottom chords (dy < 26 outer chord, [26..34] inner angle flange)
+    dy_chord = np.minimum(ly, (H - 1.0) - ly)
+    m_chord_outer = np.clip((26.0 - dy_chord) / 1.6, 0.0, 1.0)
+    m_chord_flange = np.clip((34.0 - dy_chord) / 1.6, 0.0, 1.0)
+    chord_seam = np.clip((dy_chord - 1.2) / 1.5, 0.0, 1.0)
+
+    # Vertical posts at bay boundaries (dx < 16 outer post, [16..22] inner flange)
+    dx_post = np.minimum(lx, bw - lx)
+    m_post_outer = np.clip((16.0 - dx_post) / 1.6, 0.0, 1.0)
+    m_post_flange = np.clip((22.0 - dx_post) / 1.6, 0.0, 1.0)
+    post_seam = np.clip((dx_post - 1.0) / 1.5, 0.0, 1.0)
+
+    # Bold 45-degree diagonal X-lattice bars (29 px full width with channel edge ribs)
+    d_d1 = np.abs(rx - ry) / np.sqrt(2.0)
+    d_d2 = np.abs(rx + ry) / np.sqrt(2.0)
+    d_diag = np.minimum(d_d1, d_d2)
+    m_diag = np.clip((14.5 - d_diag) / 1.6, 0.0, 1.0)
+    diag_rib = (
+        0.74
+        + 0.16 * np.exp(-((d_diag - 10.5) / 2.2) ** 2)
+        + 0.12 * np.clip((5.5 - d_diag) / 3.0, 0.0, 1.0)
+        + 0.06 * np.clip((14.5 - d_d1) / 2.0, 0.0, 1.0) * np.clip((14.5 - d_d2) / 2.0, 0.0, 1.0)
+    )
+
+    # Corner riveted gusset plates tying X-bars into chord/post corners
+    manhattan = np.abs(rx) + np.abs(ry)
+    m_gusset = np.clip((manhattan - 178.0) / 2.0, 0.0, 1.0)
+
+    # Central cast-iron diamond junction plate & Neo-Classical rosette boss at (128, 128)
+    m_diamond = np.clip((37.0 - manhattan) / 1.6, 0.0, 1.0)
+    diamond_bevel = np.clip((37.0 - manhattan) / 5.5, 0.0, 1.0)
+    rad_c = np.hypot(rx, ry)
+    ang_c = np.arctan2(ry, rx)
+    rosette_ring = np.exp(-((rad_c - 17.5) / 2.3) ** 2)
+    rosette_petals = np.clip((15.5 - rad_c) / 2.0, 0.0, 1.0) * np.clip((rad_c - 6.0) / 2.0, 0.0, 1.0) * (
+        0.5 + 0.5 * np.cos(8.0 * ang_c)
+    )
+    rosette_dome = np.sqrt(np.maximum(0.0, 1.0 - np.minimum(1.0, rad_c / 7.5) ** 2))
+
+    # Hemispherical rivet heads along chords, posts, diamond corners, and X-bars
+    riv_c_x = np.mod(lx - 16.0, 32.0) - 16.0
+    riv_c_y = np.minimum(np.abs(dy_chord - 13.0), np.abs(dy_chord - 29.5))
+    d_riv_chord = np.hypot(riv_c_x, riv_c_y)
+
+    riv_p_y = np.mod(ly - 16.0, 32.0) - 16.0
+    d_riv_post = np.where((dy_chord > 34.0), np.hypot(dx_post - 8.5, riv_p_y), 99.0)
+
+    d_riv_diam = np.minimum(
+        np.hypot(np.abs(rx) - 25.5, ry),
+        np.hypot(rx, np.abs(ry) - 25.5),
+    )
+
+    # Rivets along the 4 diagonal arms & gussets at |rx|=|ry| in {52, 76, 98}
+    d_riv_diag = np.full((H, W), 99.0, dtype=np.float32)
+    for r_pos in (52.0, 76.0, 98.0):
+        d_riv_diag = np.minimum(d_riv_diag, np.hypot(np.abs(rx) - r_pos, np.abs(ry) - r_pos))
+
+    d_riv = np.minimum(np.minimum(d_riv_chord, d_riv_post), np.minimum(d_riv_diam, d_riv_diag))
+    rivet_h = np.sqrt(np.maximum(0.0, 1.0 - np.minimum(1.0, d_riv / 4.2) ** 2))
+
+    # Composite raised iron mask & multi-tier structural heightfield
+    iron_mask = np.maximum.reduce([m_chord_flange, m_post_flange, m_diag, m_gusset, m_diamond])
+
+    h_iron = np.zeros((H, W), dtype=np.float32)
+    h_iron = np.maximum(h_iron, m_gusset * 0.58)
+    h_iron = np.maximum(h_iron, m_chord_flange * 0.64)
+    h_iron = np.maximum(h_iron, m_post_flange * 0.64)
+    h_iron = np.maximum(h_iron, m_diag * diag_rib)
+    h_iron = np.maximum(h_iron, m_chord_outer * (0.82 + 0.08 * chord_seam))
+    h_iron = np.maximum(h_iron, m_post_outer * (0.82 + 0.08 * post_seam))
+    h_iron = np.maximum(
+        h_iron,
+        m_diamond * (0.86 + 0.14 * diamond_bevel + 0.16 * rosette_ring + 0.12 * rosette_petals + 0.26 * rosette_dome),
+    )
+    h_iron = h_iron + 0.24 * rivet_h * iron_mask
+
+    # Deeply shadowed recessed dark river-slate backing (RGB ~ 20, 25, 32)
+    void_rgb = np.stack([
+        20.0 + 5.0 * (n1 - 0.5),
+        25.0 + 5.0 * (n1 - 0.5),
+        32.0 + 6.0 * (n1 - 0.5),
+    ], axis=-1)
+
+    # Painted anthracite/historic cast-iron grey (RGB ~ 62, 68, 74) with symmetric zenith flange sheen
+    on_exposed_diag = (m_diag > 0.5) & (m_chord_outer < 0.5) & (m_post_outer < 0.5) & (m_diamond < 0.5)
+    flange_zenith = np.where(on_exposed_diag, 16.0 * (diag_rib - 0.74), 0.0)
+    iron_sheen = 9.0 * np.clip(h_iron - 0.70, 0.0, 0.55) + 12.0 * rivet_h + flange_zenith
+    iron_rgb = np.stack([
+        62.0 + 11.0 * (n1 - 0.5) + 7.0 * (n2 - 0.5) + iron_sheen,
+        68.0 + 11.0 * (n1 - 0.5) + 7.0 * (n2 - 0.5) + iron_sheen,
+        74.0 + 12.0 * (n1 - 0.5) + 8.0 * (n2 - 0.5) + iron_sheen * 1.06,
+    ], axis=-1)
+
+    rgb = void_rgb * (1.0 - iron_mask[:, :, None]) + iron_rgb * iron_mask[:, :, None]
+
+    # Strong recessed drop-shadow AO around bars, chords, posts & gussets + symmetric channel trough AO
+    dist_to_iron = np.minimum.reduce([
+        np.maximum(0.0, dy_chord - 34.0),
+        np.maximum(0.0, dx_post - 22.0),
+        np.maximum(0.0, d_diag - 14.5),
+        np.maximum(0.0, manhattan - 37.0),
+    ])
+    void_ao = 0.48 + 0.46 * np.clip(dist_to_iron / 14.0, 0.0, 1.0)
+    diag_channel_ao = np.where(on_exposed_diag, 0.84 + 0.22 * ((diag_rib - 0.74) / 0.28), 1.0)
+    iron_ao = (0.91 + 0.09 * np.clip(h_iron, 0.0, 1.0)) * diag_channel_ao
+    ao = void_ao * (1.0 - iron_mask) + iron_ao * iron_mask
+    height = h_iron * iron_mask + 0.05 * n1 * (1.0 - 0.5 * iron_mask)
+    return bake_relief(rgb, height * 3.1, strength=0.48, ao=ao)
+
+
 def main():
     img_out = os.path.join(BUILD_ROOT, "images")
     mat_out = os.path.join(BUILD_ROOT, "materials")
@@ -1958,7 +2440,7 @@ def main():
         src = Image.open(find_artifact_img(prefix))
         build_entry(mname, src, (512, 512), True, False, "world_opaque", sflag, CONTENTS_SOLID, tscale, seam_blend=True)
 
-    # 3. 25 Relief-Baked Custom Budapest Architectural & Landscape Materials (100% Zero Stock Dependencies!)
+    # 3. 29 Relief-Baked Custom Budapest Architectural & Landscape Materials (100% Zero Stock Dependencies!)
     procedural_specs = [
         ("budavar_trim_limestone",   tex_trim_limestone(),          (512, 256), SURF_ROCK,    (128, 64)),
         ("budavar_dark_oak",         tex_dark_oak(),                (512, 512), SURF_WOOD,    (128, 128)),
@@ -1985,6 +2467,10 @@ def main():
         ("budavar_park_grass",       tex_park_grass(),              (512, 512), SURF_GRASS,   (256, 256)),
         ("budavar_danube_water",     tex_danube_water(),            (512, 512), SURF_WATER,   (256, 256)),
         ("budavar_city_facade",      tex_city_facade(),             (512, 512), SURF_BRICK,   (192, 192)),
+        ("budavar_parl_gothic",      tex_parliament_gothic(),       (512, 512), SURF_ROCK,    (128, 128)),
+        ("budavar_parl_dome",        tex_parliament_dome(),         (512, 512), SURF_BRICK,   (96, 96)),
+        ("budavar_bridge_pylon",     tex_bridge_pylon_ashlar(),     (512, 512), SURF_ROCK,    (128, 128)),
+        ("budavar_bridge_truss",     tex_bridge_truss_iron(),       (512, 256), SURF_METAL,   (96, 48)),
     ]
     for mname, img, sz, sflag, tscale in procedural_specs:
         build_entry(mname, img, sz, True, False, "world_opaque", sflag, CONTENTS_SOLID, tscale, seam_blend=False)
