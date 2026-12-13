@@ -317,6 +317,7 @@ def write_iwi_v5(
     mipmapped: bool = True,
     clamp: bool = False,
     is_normal_map: bool = False,
+    zero_alpha_rgb: tuple[float, float, float] = HORIZON_MIST_RGB,
 ):
     """Writes an exact CoD2 IWi v5 (DXT5, format=13) binary file with alpha-weighted or unit-normal mipmaps and verifies decode via PIL."""
     rel_iwi = f"images/{os.path.basename(out_path)}"
@@ -328,7 +329,7 @@ def write_iwi_v5(
 
     arr0 = np.asarray(img_rgba, dtype=np.uint8)
     has_alpha = (not is_normal_map) and bool(arr0[:, :, 3].min() < 255)
-    mist = np.array(HORIZON_MIST_RGB, dtype=np.float32)[None, None, :]
+    mist = np.array(zero_alpha_rgb, dtype=np.float32)[None, None, :]
 
     if is_normal_map:
         cur_n = (arr0[:, :, :3].astype(np.float32) / 255.0) * 2.0 - 1.0
@@ -3446,6 +3447,344 @@ def tex_awning_stripe() -> Image.Image:
     return bake_relief(rgb, height * 2.2, strength=0.34, ao=ao)
 
 
+def tex_godray_beam() -> Image.Image:
+    """
+    Ethereal sunlit golden-cream cathedral volumetric god-ray shaft (256x256 RGBA, clamped, two-sided):
+    DXT5 alpha smoothly fades to exact 0 at ALL four edges (left, right, top, bottom) so there are
+    ZERO hard quad borders, peaking at ~0.29 in the luminous shaft core with delicate gothic lancet streaks.
+    """
+    W, H = 256, 256
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    u = xx / float(W - 1)
+    v = yy / float(H - 1)
+
+    # Smooth horizontal bell profile fading to exact 0 before u=0 and u=1
+    u_inner = np.clip((u - 0.03) / 0.94, 0.0, 1.0)
+    horiz = np.maximum(np.sin(np.pi * u_inner), 0.0) ** 2.35
+
+    # Smooth vertical profile: gentle emergence at top stained glass (v=0..0.22) & long airy dissolve to 0 at bottom
+    v_inner = np.clip((v - 0.025) / 0.95, 0.0, 1.0)
+    v_top = np.clip(v_inner / 0.22, 0.0, 1.0)
+    v_top = v_top * v_top * (3.0 - 2.0 * v_top)
+    v_bot = np.clip((1.0 - v_inner) / 0.78, 0.0, 1.0)
+    v_bot = (v_bot * v_bot * (3.0 - 2.0 * v_bot)) ** 1.35
+    vert = v_top * v_bot
+
+    # Subtle sunlit vertical lancet light-streaks & soft airborne incense/dust shimmer
+    streaks = (
+        0.78
+        + 0.14 * np.cos((u - 0.5) * 2.0 * np.pi * 2.2) ** 2
+        + 0.08 * np.sin((u - 0.37) * 2.0 * np.pi * 5.0 + 0.4 * v)
+    )
+    motes = _periodic_fbm(H, W, seed=391, octaves=(4, 8, 16, 32), weights=(0.35, 0.30, 0.20, 0.15))
+    shimmer = 0.88 + 0.16 * motes
+
+    # Peak alpha ~0.29 (74/255) — luminous and atmospheric, never opaque!
+    alpha_f = np.clip(0.31 * horiz * vert * streaks * shimmer, 0.0, 0.30)
+    # Force strict zero-alpha 4px border on all 4 sides so bilinear/DXT5 blocks never leak an edge
+    alpha_f[:4, :] = 0.0
+    alpha_f[-4:, :] = 0.0
+    alpha_f[:, :4] = 0.0
+    alpha_f[:, -4:] = 0.0
+
+    # Warm sunlit cream-gold at top core tapering softly to warm cathedral amber-gold
+    core_w = np.clip(horiz * (1.0 - 0.45 * v), 0.0, 1.0)
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 250.0 + 5.0 * core_w
+    rgb[:, :, 1] = 222.0 + 26.0 * core_w
+    rgb[:, :, 2] = 154.0 + 62.0 * core_w
+
+    rgba = np.concatenate([
+        np.clip(np.round(rgb), 0.0, 255.0),
+        np.clip(np.round(alpha_f * 255.0), 0.0, 255.0)[:, :, None],
+    ], axis=2).astype(np.uint8)
+    return Image.fromarray(rgba, "RGBA")
+
+
+def tex_tower_clock() -> Image.Image:
+    """
+    Ornate Matthias Church Neo-Gothic dark-blue/obsidian & gilded-gold tower clock face (512x512, clamped):
+    Gothic trefoil corner spandrels, double gilded bezel, 60-minute chapter ring, crisp Roman numerals I-XII,
+    sunburst filigree center medallion, and pierced cathedral hands at 10:10.
+    """
+    W, H = 512, 512
+    cx, cy = 256.0, 256.0
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    dx = xx - cx
+    dy = yy - cy
+    rr = np.hypot(dx, dy)
+    ang = np.arctan2(dy, dx)
+    n1 = _periodic_fbm(H, W, seed=392, octaves=(4, 8, 16, 32), weights=(0.40, 0.30, 0.18, 0.12))
+
+    # Background: carved dark gothic spandrel stone outside R=232, deep midnight enamel dial inside
+    in_dial = rr <= 228.0
+    radial_sheen = 0.85 + 0.15 * np.cos(ang * 2.0 - 0.8) + 0.12 * np.exp(-((rr - 110.0) / 80.0) ** 2)
+    stone_rgb = np.stack([
+        96.0 + 24.0 * (n1 - 0.5),
+        90.0 + 22.0 * (n1 - 0.5),
+        82.0 + 20.0 * (n1 - 0.5),
+    ], axis=-1)
+    dial_rgb = np.stack([
+        (16.0 + 10.0 * radial_sheen + 6.0 * (n1 - 0.5)),
+        (24.0 + 14.0 * radial_sheen + 6.0 * (n1 - 0.5)),
+        (46.0 + 22.0 * radial_sheen + 8.0 * (n1 - 0.5)),
+    ], axis=-1)
+    rgb = np.where(in_dial[:, :, None], dial_rgb, stone_rgb)
+    img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(img)
+
+    gold_hi = (244, 206, 102)
+    gold_md = (204, 162, 66)
+    gold_dk = (142, 108, 38)
+    iron_dk = (24, 26, 32)
+
+    # Outer square gothic carved border + gilded trefoil corner spandrels
+    d.rectangle([4, 4, W - 5, H - 5], outline=(42, 38, 34), width=8)
+    d.rectangle([14, 14, W - 15, H - 15], outline=gold_dk, width=3)
+    for sx, sy in ((54, 54), (W - 54, 54), (54, H - 54), (W - 54, H - 54)):
+        d.ellipse([sx - 30, sy - 30, sx + 30, sy + 30], fill=(32, 36, 46), outline=gold_md, width=4)
+        # Gothic trefoil lobes
+        for k in range(3):
+            ka = -np.pi * 0.5 + k * (2.0 * np.pi / 3.0)
+            lx = sx + 12.0 * np.cos(ka)
+            ly = sy + 12.0 * np.sin(ka)
+            d.ellipse([lx - 11, ly - 11, lx + 11, ly + 11], outline=gold_hi, width=3)
+        d.ellipse([sx - 5, sy - 5, sx + 5, sy + 5], fill=gold_hi)
+
+    # Concentric gilded gothic clock bezel rings
+    d.ellipse([cx - 236, cy - 236, cx + 236, cy + 236], outline=gold_dk, width=10)
+    d.ellipse([cx - 228, cy - 228, cx + 228, cy + 228], outline=gold_hi, width=6)
+    d.ellipse([cx - 210, cy - 210, cx + 210, cy + 210], outline=gold_md, width=3)
+    d.ellipse([cx - 144, cy - 144, cx + 144, cy + 144], outline=gold_md, width=4)
+    d.ellipse([cx - 134, cy - 134, cx + 134, cy + 134], outline=gold_dk, width=2)
+
+    # 60 minute ticks + 12 gilded hour diamonds
+    for m_i in range(60):
+        th = -np.pi * 0.5 + m_i * (2.0 * np.pi / 60.0)
+        ca, sa = float(np.cos(th)), float(np.sin(th))
+        r0 = 210.0 if (m_i % 5) != 0 else 204.0
+        r1 = 224.0
+        w_t = 2 if (m_i % 5) != 0 else 4
+        col_t = gold_md if (m_i % 5) != 0 else gold_hi
+        d.line([(cx + r0 * ca, cy + r0 * sa), (cx + r1 * ca, cy + r1 * sa)], fill=col_t, width=w_t)
+        if m_i % 5 == 0:
+            mx, my = cx + 144.0 * ca, cy + 144.0 * sa
+            d.ellipse([mx - 5, my - 5, mx + 5, my + 5], fill=gold_hi)
+
+    # Ornate gilded sunburst filigree inside inner ring
+    for s_i in range(24):
+        th = s_i * (2.0 * np.pi / 24.0)
+        r_tip = 122.0 if (s_i % 2 == 0) else 86.0
+        w_b = 0.08 if (s_i % 2 == 0) else 0.06
+        p0 = (cx + 22.0 * np.cos(th - w_b), cy + 22.0 * np.sin(th - w_b))
+        p1 = (cx + r_tip * np.cos(th), cy + r_tip * np.sin(th))
+        p2 = (cx + 22.0 * np.cos(th + w_b), cy + 22.0 * np.sin(th + w_b))
+        d.polygon([p0, p1, p2], fill=gold_md if (s_i % 2 == 0) else gold_dk, outline=gold_hi)
+    d.ellipse([cx - 56, cy - 56, cx + 56, cy + 56], fill=(22, 32, 56), outline=gold_hi, width=4)
+    d.ellipse([cx - 42, cy - 42, cx + 42, cy + 42], outline=gold_md, width=2)
+
+    # Crisp gilded Roman numerals I .. XII
+    romans = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"]
+    f_rom = ImageFont.truetype(FONT_SERIF_B, 36)
+    for idx_h, label in enumerate(romans):
+        th = -np.pi * 0.5 + idx_h * (2.0 * np.pi / 12.0)
+        rx = cx + 176.0 * np.cos(th)
+        ry = cy + 176.0 * np.sin(th)
+        d.text((rx + 2, ry + 2), label, font=f_rom, fill=(12, 14, 22), anchor="mm")
+        d.text((rx, ry), label, font=f_rom, fill=gold_hi, anchor="mm")
+
+    # Ornate pierced gilded cathedral hands (10:10 — symmetrical classic framing)
+    def _draw_hand(angle_deg: float, length: float, tail: float, half_w: float):
+        th = np.radians(angle_deg - 90.0)
+        ca, sa = float(np.cos(th)), float(np.sin(th))
+        px, py = -sa, ca
+        pts = [
+            (cx - tail * ca + half_w * 0.6 * px, cy - tail * sa + half_w * 0.6 * py),
+            (cx + (length * 0.72) * ca + half_w * px, cy + (length * 0.72) * sa + half_w * py),
+            (cx + length * ca, cy + length * sa),
+            (cx + (length * 0.72) * ca - half_w * px, cy + (length * 0.72) * sa - half_w * py),
+            (cx - tail * ca - half_w * 0.6 * px, cy - tail * sa - half_w * 0.6 * py),
+        ]
+        # Drop shadow + gilded hand
+        sh_pts = [(x + 4, y + 4) for x, y in pts]
+        d.polygon(sh_pts, fill=(10, 12, 18))
+        d.polygon(pts, fill=gold_hi, outline=gold_dk)
+        # Decorative pierced spade circle
+        sx, sy = cx + (length * 0.66) * ca, cy + (length * 0.66) * sa
+        d.ellipse([sx - half_w * 1.15, sy - half_w * 1.15, sx + half_w * 1.15, sy + half_w * 1.15], fill=gold_hi, outline=gold_dk, width=2)
+        d.ellipse([sx - half_w * 0.55, sy - half_w * 0.55, sx + half_w * 0.55, sy + half_w * 0.55], fill=(22, 32, 56))
+
+    _draw_hand(305.0, 134.0, 32.0, 9.5)   # Hour hand (~10:10)
+    _draw_hand(60.0,  194.0, 40.0, 7.0)   # Minute hand (:10)
+    d.ellipse([cx - 18, cy - 18, cx + 18, cy + 18], fill=gold_md, outline=iron_dk, width=3)
+    d.ellipse([cx - 9, cy - 9, cx + 9, cy + 9], fill=gold_hi)
+
+    arr = np.asarray(img, dtype=np.float32)
+    lum = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]) / 255.0
+    bevel = np.exp(-((rr - 230.0) / 10.0) ** 2) * 0.45
+    h_field = 0.50 * lum + bevel + 0.10 * n1
+    ao = np.where(in_dial, 0.88 + 0.12 * np.clip(1.0 - (rr / 235.0) ** 4, 0.0, 1.0), 0.82)
+    return bake_relief(arr, h_field * 2.4, strength=0.30, ao=ao)
+
+
+def tex_arany_sas_sign() -> Image.Image:
+    """
+    1943 vintage Budapest Castle District pharmacy vitrified enamel sign (512x512, clamped):
+    'ARANY SAS PATIKA • ALAPÍTVA 1686 • BUDAVÁR' with heraldic golden eagle emblem,
+    deep apothecary emerald-green glazed background, gold-leaf filigree frame & brass rivets.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=393, octaves=(4, 8, 16, 32), weights=(0.40, 0.30, 0.18, 0.12))
+
+    # Deep apothecary emerald-green enamel with diagonal glazed sheen
+    sheen = np.exp(-(((xx + 0.72 * yy - 395.0) / 145.0) ** 2))
+    rgb = np.zeros((H, W, 3), dtype=np.float32)
+    rgb[:, :, 0] = 16.0 + 12.0 * sheen + 6.0 * (n1 - 0.5)
+    rgb[:, :, 1] = 62.0 + 24.0 * sheen + 10.0 * (n1 - 0.5)
+    rgb[:, :, 2] = 44.0 + 16.0 * sheen + 7.0 * (n1 - 0.5)
+
+    edge = np.minimum(np.minimum(xx, W - 1.0 - xx), np.minimum(yy, H - 1.0 - yy))
+    bevel = np.clip((edge - 6.0) / 14.0, 0.0, 1.0)
+    rgb *= (0.70 + 0.30 * bevel)[:, :, None]
+
+    img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+    d = ImageDraw.Draw(img)
+
+    gold_hi = (244, 206, 100)
+    gold_md = (202, 160, 62)
+    gold_dk = (140, 106, 36)
+    cream   = (246, 238, 212)
+
+    # Double baroque gold-leaf filigree border + corner medallions
+    d.rounded_rectangle([14, 14, W - 15, H - 15], radius=22, outline=gold_md, width=6)
+    d.rounded_rectangle([28, 28, W - 29, H - 29], radius=16, outline=gold_hi, width=3)
+    for cx_m, cy_m in ((48, 48), (W - 48, 48), (48, H - 48), (W - 48, H - 48)):
+        d.ellipse([cx_m - 12, cy_m - 12, cx_m + 12, cy_m + 12], outline=gold_hi, width=3)
+        d.ellipse([cx_m - 5, cy_m - 5, cx_m + 5, cy_m + 5], fill=(48, 42, 28), outline=gold_hi, width=2)
+
+    # Heraldic Golden Eagle ('Arany Sas') emblem at top-center (cx=256, cy=134)
+    # Spread wings (stylized symmetrical gold-leaf feathers)
+    d.polygon([
+        (256, 118), (222, 102), (168, 92), (132, 104), (150, 122),
+        (170, 134), (194, 142), (226, 148), (256, 152),
+    ], fill=gold_hi, outline=gold_dk)
+    d.polygon([
+        (256, 118), (290, 102), (344, 92), (380, 104), (362, 122),
+        (342, 134), (318, 142), (286, 148), (256, 152),
+    ], fill=gold_hi, outline=gold_dk)
+    # Feather rib incisions
+    for sgn in (-1, 1):
+        for k, (fx0, fy0, fx1, fy1) in enumerate([
+            (32, 114, 110, 104), (30, 126, 98, 120), (26, 138, 82, 136),
+        ]):
+            d.line([(256 + sgn * fx0, fy0), (256 + sgn * fx1, fy1)], fill=gold_dk, width=2)
+    # Eagle torso, tail & crowned head
+    d.ellipse([236, 112, 276, 166], fill=gold_md, outline=gold_hi, width=2)
+    d.polygon([(242, 162), (270, 162), (282, 192), (256, 184), (230, 192)], fill=gold_hi, outline=gold_dk)
+    d.ellipse([242, 84, 270, 114], fill=gold_hi, outline=gold_dk, width=2)
+    # Beak & tiny heraldic crown
+    d.polygon([(268, 94), (284, 100), (268, 105)], fill=gold_hi)
+    d.polygon([(244, 86), (248, 70), (256, 80), (264, 70), (268, 86)], fill=gold_hi, outline=gold_dk)
+    # Apothecary cross shield on eagle breast
+    d.rectangle([252, 126, 260, 152], fill=(22, 68, 48))
+    d.rectangle([243, 135, 269, 143], fill=(22, 68, 48))
+
+    f_title = ImageFont.truetype(FONT_SERIF_B, 46)
+    f_sub   = ImageFont.truetype(FONT_SERIF_B, 36)
+    f_yr    = ImageFont.truetype(FONT_SERIF_B, 22)
+    f_sm    = ImageFont.truetype(FONT_SERIF, 18)
+
+    d.text((256, 232), "ARANY SAS", font=f_title, fill=gold_hi, anchor="mm")
+    d.text((256, 282), "PATIKA", font=f_sub, fill=cream, anchor="mm")
+    d.line([(72, 316), (440, 316)], fill=gold_md, width=3)
+    d.ellipse([248, 308, 264, 324], fill=gold_hi)
+    d.text((256, 354), "• ALAPÍTVA 1686 •", font=f_yr, fill=gold_hi, anchor="mm")
+    d.text((256, 398), "BUDAVÁR", font=f_sub, fill=cream, anchor="mm")
+    d.text((256, 444), "TÁRNOK UTCA 18. · GYÓGYSZERTÁR", font=f_sm, fill=gold_md, anchor="mm")
+
+    arr = np.asarray(img, dtype=np.float32)
+    lum = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]) / 255.0
+    h_field = 0.55 * bevel + 0.35 * lum + 0.10 * n1
+    return bake_relief(arr, h_field * 2.0, strength=0.26, ao=0.80 + 0.20 * bevel)
+
+
+def tex_posta_sign() -> Image.Image:
+    """
+    1943 Hungarian Royal Post ('M. KIR. POSTA') enamel plaque + Budapest blue/white enamel street-number plate
+    ('TÁRNOK U. 7.') combined cleanly on a 512x512 clamped metal enamel texture.
+    """
+    W, H = 512, 512
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    n1 = _periodic_fbm(H, W, seed=394, octaves=(4, 8, 16, 32), weights=(0.40, 0.30, 0.18, 0.12))
+
+    # Backing masonry/iron shadow gap between the two enamel plates
+    img = Image.new("RGB", (W, H), (54, 52, 48))
+    d = ImageDraw.Draw(img)
+
+    gold_hi = (244, 204, 88)
+    gold_md = (196, 152, 52)
+    gold_dk = (132, 98, 28)
+    cream   = (246, 240, 222)
+    hun_red = (182, 34, 30)
+    hun_grn = (26, 86, 52)
+
+    # --- UPPER PLAQUE: 1943 M. KIR. POSTA (y=12..354) ---
+    d.rounded_rectangle([14, 12, W - 15, 354], radius=18, fill=(22, 68, 46), outline=(28, 30, 28), width=5)
+    # Subtle Hungarian tricolor inner pinstripe accents + gold border
+    d.rounded_rectangle([24, 22, W - 25, 344], radius=14, outline=hun_red, width=4)
+    d.rounded_rectangle([30, 28, W - 31, 338], radius=11, outline=cream, width=3)
+    d.rounded_rectangle([35, 33, W - 36, 333], radius=9, outline=gold_hi, width=3)
+
+    # Golden Hungarian Holy Crown (Szent Korona with characteristic tilted cross) at top-center
+    d.arc([216, 58, 296, 124], 180, 360, fill=gold_hi, width=6)
+    d.rectangle([214, 90, 298, 108], fill=gold_md, outline=gold_hi, width=2)
+    for px_c in (224, 240, 256, 272, 288):
+        d.ellipse([px_c - 4, 95, px_c + 4, 103], fill=hun_red if (px_c == 256) else cream)
+    # Tilted cross atop crown
+    d.line([(256, 62), (263, 44)], fill=gold_hi, width=4)
+    d.line([(250, 50), (267, 55)], fill=gold_hi, width=3)
+
+    # Classic coiled golden Hungarian Royal Postal Horn (postakürt) + telegraph lightning bolts
+    d.ellipse([212, 126, 300, 198], outline=gold_hi, width=7)
+    d.ellipse([226, 140, 286, 184], outline=gold_md, width=4)
+    # Mouthpiece left + flared brass bell right
+    d.line([(160, 162), (214, 162)], fill=gold_hi, width=7)
+    d.polygon([(148, 154), (164, 158), (164, 166), (148, 170)], fill=gold_hi)
+    d.polygon([(296, 158), (362, 138), (362, 186), (296, 166)], fill=gold_hi, outline=gold_dk)
+    # Telegraph sparks radiating left & right
+    d.line([(186, 134), (148, 122), (162, 138), (124, 130)], fill=gold_hi, width=3)
+    d.line([(326, 134), (364, 122), (350, 138), (388, 130)], fill=gold_hi, width=3)
+
+    f_posta = ImageFont.truetype(FONT_SANS_B, 52)
+    f_psub  = ImageFont.truetype(FONT_SERIF_B, 15)
+    f_addr  = ImageFont.truetype(FONT_SANS_B, 48)
+
+    d.text((256, 244), "M. KIR. POSTA", font=f_posta, fill=gold_hi, anchor="mm")
+    d.line([(76, 280), (436, 280)], fill=gold_md, width=3)
+    d.text((256, 304), "BUDAPEST I. · VÁR · TÁVÍRÓ ÉS TÁVBESZÉLŐ", font=f_psub, fill=cream, anchor="mm")
+
+    # --- LOWER PLAQUE: Classic Budapest Cobalt-Blue & White Enamel House Plate (y=372..498) ---
+    d.rounded_rectangle([26, 372, W - 27, 498], radius=16, fill=(24, 58, 126), outline=(238, 240, 244), width=5)
+    d.rounded_rectangle([38, 384, W - 39, 486], radius=10, outline=(238, 240, 244), width=3)
+    d.text((256, 436), "TÁRNOK U. 7.", font=f_addr, fill=(248, 248, 250), anchor="mm")
+
+    # Mounting screw rivets on both plaques
+    for sx, sy in ((48, 48), (W - 48, 48), (48, 320), (W - 48, 320), (54, 400), (W - 54, 400), (54, 470), (W - 54, 470)):
+        d.ellipse([sx - 6, sy - 6, sx + 6, sy + 6], fill=(42, 38, 34), outline=(146, 112, 72), width=2)
+
+    # Add realistic convex vitrified enamel highlight sheen + micro-patina + Sobel relief
+    arr = np.asarray(img, dtype=np.float32)
+    sheen = np.exp(-(((xx + 0.65 * yy - 380.0) / 160.0) ** 2))
+    arr += 18.0 * sheen[:, :, None] + 8.0 * (n1[:, :, None] - 0.5)
+    lum = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]) / 255.0
+    in_upper = (yy >= 12.0) & (yy <= 354.0) & (xx >= 14.0) & (xx <= W - 15.0)
+    in_lower = (yy >= 372.0) & (yy <= 498.0) & (xx >= 26.0) & (xx <= W - 27.0)
+    plate_m = np.where(in_upper | in_lower, 1.0, 0.25)
+    h_field = 0.55 * plate_m + 0.35 * lum + 0.10 * n1
+    return bake_relief(arr, h_field * 2.2, strength=0.28, ao=0.72 + 0.28 * plate_m)
+
+
 def main():
     img_out = os.path.join(BUILD_ROOT, "images")
     mat_out = os.path.join(BUILD_ROOT, "materials")
@@ -3477,17 +3816,17 @@ def main():
     manifest = []
     normal_manifest = []
 
-    def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale, cull_none=False, seam_blend=False):
+    def build_entry(mat_name, pil_img, size, mipmapped, clamp, mat_kind, surf_flag, contents, tex_scale, cull_none=False, seam_blend=False, zero_alpha_rgb=HORIZON_MIST_RGB):
         keep_alpha = (mat_kind == "world_blend")
         if keep_alpha:
             src_rgba = pil_img.convert("RGBA")
-            resized = src_rgba if src_rgba.size == size else _resize_rgba_alpha_weighted(src_rgba, size)
+            resized = src_rgba if src_rgba.size == size else _resize_rgba_alpha_weighted(src_rgba, size, mist_rgb=zero_alpha_rgb)
         else:
             resized = pil_img.convert("RGB").resize(size, Image.Resampling.LANCZOS)
         if mipmapped and not clamp and seam_blend:
             resized = make_seamless(resized)
         iwi_path = os.path.join(img_out, f"{mat_name}.iwi")
-        iwi_bytes = write_iwi_v5(resized, iwi_path, mipmapped=mipmapped, clamp=clamp)
+        iwi_bytes = write_iwi_v5(resized, iwi_path, mipmapped=mipmapped, clamp=clamp, zero_alpha_rgb=zero_alpha_rgb)
 
         nmap_name = None
         nmap_kb = 0
@@ -3507,12 +3846,19 @@ def main():
         )
         web_size = (min(size[0], 512), min(size[1], 512))
         if keep_alpha:
-            # RGBA PNG for the WebGL preview (alpha-blended horizon) + sky-composited JPG fallback
-            web_rgba = resized if resized.size == web_size else _resize_rgba_alpha_weighted(resized, web_size)
+            # RGBA PNG for the WebGL preview (alpha-blended horizon or volumetric godray) + JPG fallback
+            web_rgba = resized if resized.size == web_size else _resize_rgba_alpha_weighted(resized, web_size, mist_rgb=zero_alpha_rgb)
             web_rgba.save(os.path.join(WEB_TEX_DIR, f"{mat_name}.png"))
-            composite_vista_over_sky_toujane(web_rgba, mat_name).save(
-                os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
-            )
+            if "vista" in mat_name:
+                composite_vista_over_sky_toujane(web_rgba, mat_name).save(
+                    os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
+                )
+            else:
+                # Composite non-vista translucent blend over warm dark backdrop for JPG catalog thumbnail
+                bg = Image.new("RGBA", web_rgba.size, (32, 28, 22, 255))
+                Image.alpha_composite(bg, web_rgba).convert("RGB").save(
+                    os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
+                )
         else:
             resized.resize(web_size, Image.Resampling.LANCZOS).save(
                 os.path.join(WEB_TEX_DIR, f"{mat_name}.jpg"), quality=86
@@ -3600,6 +3946,16 @@ def main():
     ]
     for mname, img, do_clamp, sflag, tscale in v19_specs:
         build_entry(mname, img, (512, 512), True, do_clamp, "world_opaque", sflag, CONTENTS_SOLID, tscale, seam_blend=False)
+
+    # 3d. v2.0 Four New Volumetric Godray, Matthias Tower Clock & 1943 Budapest Heritage Signage Assets
+    build_entry(
+        "budavar_godray_beam", tex_godray_beam(), (256, 256), True, True, "world_blend",
+        SURF_DEFAULT, CONTENTS_NONCOLLIDING, (128, 128), cull_none=True,
+        zero_alpha_rgb=(255.0, 238.0, 188.0),
+    )
+    build_entry("budavar_tower_clock",    tex_tower_clock(),    (512, 512), True, True, "world_opaque", SURF_METAL, CONTENTS_SOLID, (64, 64))
+    build_entry("budavar_arany_sas_sign", tex_arany_sas_sign(), (512, 512), True, True, "world_opaque", SURF_METAL, CONTENTS_SOLID, (64, 64))
+    build_entry("budavar_posta_sign",     tex_posta_sign(),     (512, 512), True, True, "world_opaque", SURF_METAL, CONTENTS_SOLID, (64, 64))
 
     # 4. Authentic 1943 Hungarian Street Posters & District I Enamel Street Signs
     build_entry("budavar_poster_legoltalom", make_poster_legoltalom(),       (512, 512), True, True, "world_opaque", SURF_PAPER, CONTENTS_SOLID, (64, 64))

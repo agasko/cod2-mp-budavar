@@ -22,6 +22,9 @@ from interiors_v19_sculpted import (
 )
 from exterior_1943_living_city import build_exterior_1943_living_city
 from danube_funicular_ships_v19 import build_danube_funicular_and_ships_v19
+from church_tower_godrays_v20 import build_church_tower_and_godrays_v20
+from budavar_historic_v20 import build_budavar_historic_v20
+from budapest_panorama_v20 import build_budapest_panorama_v20
 
 PROJECT_DIR = "/home/antigravity/cod2_budavar"
 STAGING_DIR = os.path.join(PROJECT_DIR, "iwd_staging")
@@ -38,6 +41,7 @@ def build_mp_budavar() -> CoD2MapBuilder:
     # =========================================================================
     build_sector_0_budapest_surroundings(m)
     build_danube_funicular_and_ships_v19(m)  # v1.9: Budavári Sikló, 3 Danube ships + wakes, 62 stone quay vaults
+    build_budapest_panorama_v20(m)           # v2.0: St. Gellért Colonnade + Waterfall, Clark Ádám tér, Basilica, Gresham & Vigadó
 
     # =========================================================================
     # 1. BASE CASTLE HILL PLATEAU & INVISIBLE SAFETY PLAYER CLIPS
@@ -101,6 +105,9 @@ def build_mp_budavar() -> CoD2MapBuilder:
     build_kazamata_v19(m)
     # v1.9 Living 1943 Buda Castle Exterior (Trees, Ivy, Geraniums, Gas Lamps, Litfaßsäule, Awnings, Flak 88)
     build_exterior_1943_living_city(m)
+    # v2.0 Matthias Church God-Rays, Candles, Tower Clock/Bells & Corvinus Raven + Historic Budavár Monuments
+    build_church_tower_and_godrays_v20(m)
+    build_budavar_historic_v20(m)
 
     # =========================================================================
     # 7. ALL 5 GAMETYPE ENTITIES (DM, TDM, SD, CTF, HQ) + INTERMISSION CAMERA
@@ -261,6 +268,32 @@ def write_cod2_scripts_and_pack_iwd(stats: dict):
 \t\tlevel.radio[4].angles = (0, 180, 0);
 \t\tlevel.radio[4].targetname = "hqradio";
 \t}
+
+\t// v2.0 3D spatial ambient soundscape emitters (strictly wait-free in main(), developer 1 + logfile 2 clean!)
+\tsnd_church = spawn("script_origin", (-636, 940, 160));
+\tsnd_church playLoopSound("budavar_church_gregorian");
+
+\tsnd_fountain = spawn("script_origin", (560, -880, 56));
+\tsnd_fountain playLoopSound("budavar_fountain_water");
+
+\tsnd_wind = spawn("script_origin", (790, -180, 120));
+\tsnd_wind playLoopSound("budavar_danube_wind");
+
+\tsnd_kazamata = spawn("script_origin", (-624, 0, -64));
+\tsnd_kazamata playLoopSound("budavar_kazamata_drip");
+
+\tthread budavar_church_bell_loop();
+}
+
+budavar_church_bell_loop()
+{
+\tbell = spawn("script_origin", (-456, 664, 520));
+\twait 35;
+\tfor (;;)
+\t{
+\t\tbell playSound("budavar_church_bell");
+\t\twait 90;
+\t}
 }
 """
     with open(os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar.gsc"), "w", encoding="utf-8") as f:
@@ -332,18 +365,31 @@ r_sun_fx_position "-53 118 0"
     with open(os.path.join(STAGING_DIR, "maps", "mp", "mp_budavar.csv"), "w", encoding="utf-8") as f:
         f.write(csv_txt)
 
-    # 6. Package everything cleanly into zzz_mp_budavar.iwd (standard ZIP deflate, forward-slash relative paths)
+    # 6. Package everything cleanly into zzz_mp_budavar.iwd (standard ZIP deflate, 100% lowercase ASCII forward-slash paths,
+    #    including maps/, materials/, images/, mp/, sun/, soundaliases/ and sound/!)
     file_count = 0
+    sound_count = 0
+    alias_count = 0
     with zipfile.ZipFile(OUT_IWD, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for root, _, files in sorted(os.walk(STAGING_DIR)):
             for fn in sorted(files):
                 abs_p = os.path.join(root, fn)
                 rel_p = os.path.relpath(abs_p, STAGING_DIR).replace("\\", "/")
+                assert rel_p == rel_p.lower() and rel_p.isascii() and " " not in rel_p, (
+                    f"CoD2 1.3 IWD path must be lowercase ASCII without spaces: {rel_p}"
+                )
                 zf.write(abs_p, rel_p)
                 file_count += 1
+                if rel_p.startswith("sound/"):
+                    sound_count += 1
+                elif rel_p.startswith("soundaliases/"):
+                    alias_count += 1
 
     iwd_size = os.path.getsize(OUT_IWD)
-    print(f"[IWD PACKED] {OUT_IWD} ({file_count} files, {iwd_size / (1024*1024):.2f} MB)")
+    print(
+        f"[IWD PACKED] {OUT_IWD} ({file_count} files [sound={sound_count}, soundaliases={alias_count}], "
+        f"{iwd_size / (1024*1024):.2f} MB)"
+    )
     print("[BSP STATS]", stats)
 
 

@@ -803,17 +803,7 @@ def _build_castle_hill_escarpment_and_landmarks(m: CoD2MapBuilder):
     _build_escarpment_strip(m, 22, 7, _north_talus, GRASS, uv_scale=192.0, ao_strength=0.20)
 
     # --- 3F. Clark Ádám tér & Neo-Classical Budai Váralagút Tunnel Portal (X ≈ 1120, Y ≈ -220) ---
-    # Clark Ádám tér roundabout flowerbed & limestone curb ring (cx=1300, cy=-220)
-    m.add_revolved_mesh(
-        1300.0, -220.0,
-        [(46.0, -412.0), (46.0, -404.0), (40.0, -403.0)],
-        TRIM, segments=18, uv_scale=64.0, lm_patch_tiles=3, cap_top=False,
-    )
-    m.add_revolved_mesh(
-        1300.0, -220.0,
-        [(40.0, -403.0), (24.0, -399.0), (1.0, -397.5)],
-        GRASS, segments=18, uv_scale=96.0, lm_patch_tiles=3, cap_top=True,
-    )
+    # Clark Ádám tér floral roundabout, '0' km stone & lamps upgraded in v2.0 via budapest_panorama_v20.py
 
     # Neo-Classical Tunnel Portal Facade (Adam Clark, 1857) centered at Y = -220.0, X = 1116..1134
     # Left & right rusticated portal piers around the arched tunnel mouth [Y=-246..-194]
@@ -1147,49 +1137,8 @@ def _build_parliament_and_basilica(m: CoD2MapBuilder):
 
 
     # -------------------------------------------------------------------------
-    # 6B. ST. STEPHEN'S BASILICA (Szent István-bazilika, cx=3160, cy=+80, Z=-412..+168)
+    # 6B. ST. STEPHEN'S BASILICA: upgraded in v2.0 via budapest_panorama_v20.build_budapest_panorama_v20(m)
     # -------------------------------------------------------------------------
-    bcx, bcy = 3160.0, 80.0
-    # Neo-Classical Greek-Cross Body (disjoint central crossing + 4 projecting arms -> Zero Z-fight!)
-    _s0_box(m, bcx - 98.0, bcy - 98.0, -412.0, bcx + 98.0, bcy + 98.0, -244.0, CREAM, mats={"pz": COPPER}, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=128.0)
-    # West Classical Front Portico + East Sanctuary Apse + North/South Transepts
-    m.add_rotated_building(bcx - 134.0, bcy, -412.0, 68.0, 148.0, 148.0, 34.0, 0.0, STONE, COPPER, TRIM, "gable", False, 0.14, HAZE_RGB)
-    m.add_rotated_building(bcx + 132.0, bcy, -412.0, 64.0, 136.0, 144.0, 32.0, 0.0, CREAM, COPPER, TRIM, "hipped", False, 0.14, HAZE_RGB)
-    m.add_rotated_building(bcx, bcy - 132.0, -412.0, 140.0, 64.0, 146.0, 34.0, 0.0, CREAM, COPPER, TRIM, "gable", False, 0.14, HAZE_RGB)
-    m.add_rotated_building(bcx, bcy + 132.0, -412.0, 140.0, 64.0, 146.0, 34.0, 0.0, CREAM, COPPER, TRIM, "gable", False, 0.14, HAZE_RGB)
-
-    # Twin Western Bell Towers with Curved Neo-Renaissance Copper Cupolas
-    for bty in (bcy - 108.0, bcy + 108.0):
-        _s0_box(m, bcx - 166.0, bty - 28.0, -412.0, bcx - 110.0, bty + 28.0, -176.0, STONE, visible_faces=("nx", "px", "ny", "py", "pz"), tex_scale=96.0)
-        m.add_revolved_mesh(
-            bcx - 138.0, bty,
-            [(26.0, -176.0), (24.0, -84.0), (27.0, -78.0), (23.0, -44.0), (14.0, -18.0), (5.0, 2.0), (0.8, 18.0)],
-            COPPER, segments=12, uv_scale=64.0, lm_patch_tiles=3, cap_top=True, haze_mix=0.14, haze_rgb=HAZE_RGB,
-        )
-
-    # Circular 24-Segment Colonnaded Tambour Drum [Z=-244..-62]
-    m.add_revolved_mesh(
-        bcx, bcy,
-        [(94.0, -244.0), (88.0, -166.0), (93.0, -158.0), (84.0, -72.0), (90.0, -62.0)],
-        STONE, segments=24, uv_scale=96.0, lm_patch_tiles=6, haze_mix=0.14, haze_rgb=HAZE_RGB,
-    )
-    # Hemispherical 24-Segment Patinated Copper Dome [Z=-62..+102]
-    bas_dome_prof = []
-    for k in range(9):
-        ang = 0.5 * math.pi * (k / 8.0) * 0.90
-        rr = 88.0 * math.cos(ang)
-        zz = -62.0 + 166.0 * math.sin(ang)
-        bas_dome_prof.append((round(max(15.0, rr), 1), round(zz, 1)))
-    m.add_revolved_mesh(
-        bcx, bcy, bas_dome_prof, COPPER,
-        segments=24, uv_scale=112.0, lm_patch_tiles=6, haze_mix=0.14, haze_rgb=HAZE_RGB,
-    )
-    # Lantern Cupola & Finial reaching Z = +168.0!
-    m.add_revolved_mesh(
-        bcx, bcy,
-        [(17.0, 102.0), (14.0, 132.0), (16.5, 136.0), (10.0, 150.0), (3.0, 162.0), (0.8, 168.0)],
-        COPPER, segments=16, uv_scale=48.0, lm_patch_tiles=3, cap_top=True, haze_mix=0.14, haze_rgb=HAZE_RGB,
-    )
 
 
 def _add_baroque_spire_revolved(
@@ -1379,27 +1328,9 @@ def _build_128_rotated_budapest_blocks(m: CoD2MapBuilder):
     # D. 4-ROW PEST URBAN SEA (66 blocks, h_wall = 110..162u, strictly R <= 4220u!)
     # -------------------------------------------------------------------------
     # --- Hero Riverfront Palaces & Belvárosi Plébániatemplom (Row 1, haze_mix = 0.08..0.14) ---
-    # 1. Gresham Palace (1906 Art Nouveau masterpiece facing Chain Bridge at cy = -220!)
+    # 1. Gresham Palace: upgraded in v2.0 via budapest_panorama_v20.build_budapest_panorama_v20(m)
     _, xp_gr = _danube_banks(-220.0)
-    gx_c = xp_gr + 190.0  # ~2690.0
-    m.add_rotated_building(
-        cx=gx_c, cy=-220.0, z0=-410.0,
-        length=236.0, depth=172.0, h_wall=154.0, h_roof=48.0, yaw_deg=90.0,
-        mat_wall=CREAM, mat_roof=COPPER, mat_trim=TRIM,
-        roof_type="mansard", courtyard=True, haze_mix=0.08, haze_rgb=HAZE_RGB,
-    )
-    # Gresham Palace Art Nouveau central tower & twin corner mansard cupolas
-    m.add_revolved_mesh(
-        gx_c - 72.0, -220.0,
-        [(24.0, -212.0), (21.0, -184.0), (24.0, -178.0), (16.0, -158.0), (5.0, -144.0), (0.8, -134.0)],
-        COPPER, segments=10, uv_scale=48.0, lm_patch_tiles=2, cap_top=True, haze_mix=0.08, haze_rgb=HAZE_RGB,
-    )
-    for gy_cup in (-316.0, -124.0):
-        m.add_revolved_mesh(
-            gx_c - 70.0, gy_cup,
-            [(18.0, -214.0), (16.0, -194.0), (11.0, -178.0), (0.8, -166.0)],
-            COPPER, segments=10, uv_scale=48.0, lm_patch_tiles=2, cap_top=True, haze_mix=0.08, haze_rgb=HAZE_RGB,
-        )
+    gx_c = xp_gr + 190.0  # ~2690.0 (used by MTA Palace below)
 
     # 2. MTA Palace (Hungarian Academy of Sciences, Neo-Renaissance, cy = +60)
     m.add_rotated_building(
@@ -1409,14 +1340,7 @@ def _build_128_rotated_budapest_blocks(m: CoD2MapBuilder):
         roof_type="hipped", courtyard=False, haze_mix=0.08, haze_rgb=HAZE_RGB,
     )
 
-    # 3. Pesti Vigadó (Romantic Moorish-Romanesque Concert Hall on Dunakorzó, cy = -860)
-    _, xp_vg = _danube_banks(-860.0)
-    m.add_rotated_building(
-        cx=xp_vg + 186.0, cy=-860.0, z0=-410.0,
-        length=216.0, depth=158.0, h_wall=148.0, h_roof=46.0, yaw_deg=91.0,
-        mat_wall=OCHRE, mat_roof=COPPER, mat_trim=TRIM,
-        roof_type="mansard", courtyard=False, haze_mix=0.09, haze_rgb=HAZE_RGB,
-    )
+    # 3. Pesti Vigadó: upgraded in v2.0 via budapest_panorama_v20.build_budapest_panorama_v20(m)
 
     # 4. Belvárosi Plébániatemplom (Inner-City Parish Church facing Elizabeth Bridge, cy = -1590)
     _, xp_bp = _danube_banks(-1590.0)

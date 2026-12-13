@@ -42,4 +42,30 @@ main()
 		level.radio[4].angles = (0, 180, 0);
 		level.radio[4].targetname = "hqradio";
 	}
+
+	// v2.0 3D spatial ambient soundscape emitters (strictly wait-free in main(), developer 1 + logfile 2 clean!)
+	snd_church = spawn("script_origin", (-636, 940, 160));
+	snd_church playLoopSound("budavar_church_gregorian");
+
+	snd_fountain = spawn("script_origin", (560, -880, 56));
+	snd_fountain playLoopSound("budavar_fountain_water");
+
+	snd_wind = spawn("script_origin", (790, -180, 120));
+	snd_wind playLoopSound("budavar_danube_wind");
+
+	snd_kazamata = spawn("script_origin", (-624, 0, -64));
+	snd_kazamata playLoopSound("budavar_kazamata_drip");
+
+	thread budavar_church_bell_loop();
+}
+
+budavar_church_bell_loop()
+{
+	bell = spawn("script_origin", (-456, 664, 520));
+	wait 35;
+	for (;;)
+	{
+		bell playSound("budavar_church_bell");
+		wait 90;
+	}
 }

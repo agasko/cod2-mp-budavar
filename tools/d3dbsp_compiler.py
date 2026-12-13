@@ -119,6 +119,12 @@ MATERIAL_FLAGS_DB = {
     "budavar_ruszwurm_sign":     (13 << 20,   0x00000001),  # metal / enamel sign
     "budavar_litfas_poster":     (15 << 20,   0x00000001),  # paper / poster collage
     "budavar_awning_stripe":     ( 4 << 20,   0x00000001),  # cloth / café awning
+
+    # 4 bespoke v2.0 volumetric godray, tower clock & 1943 Budapest heritage enamel signage materials
+    "budavar_godray_beam":       (0x00000000, 0x00000004),  # non-colliding translucent sunlit godray shaft
+    "budavar_tower_clock":       (13 << 20,   0x00000001),  # metal / gilded Matthias Church tower clock
+    "budavar_arany_sas_sign":    (13 << 20,   0x00000001),  # metal / 1943 Arany Sas Patika enamel sign
+    "budavar_posta_sign":        (13 << 20,   0x00000001),  # metal / 1943 M. Kir. Posta & Tárnok u. 7 enamel sign
 }
 
 ALLOWED_NON_CUSTOM_MATS = {

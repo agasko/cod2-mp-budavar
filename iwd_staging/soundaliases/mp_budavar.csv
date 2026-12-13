@@ -1,0 +1,6 @@
+name,sequence,file,vol_min,vol_max,vol_mod,pitch_min,pitch_max,dist_min,dist_max,channel,type,probability,loop,masterslave,loadspec,subtitle,compression,secondaryaliasname,volumefalloffcurve,startdelay,speakermap,reverb,lfe percentage
+budavar_church_gregorian,,budavar/church_gregorian.wav,0.26,0.30,emitter,1.0,1.0,150,520,auto,loaded,,looping,,all_mp,,,,,,,,
+budavar_fountain_water,,budavar/fountain_water.wav,0.30,0.34,element,1.0,1.0,100,440,auto,loaded,,looping,,all_mp,,,,,,,,
+budavar_danube_wind,,budavar/danube_wind.wav,0.22,0.28,element,1.0,1.0,220,760,auto,loaded,,looping,,all_mp,,,,,,,,
+budavar_kazamata_drip,,budavar/kazamata_drip.wav,0.28,0.35,element,1.0,1.0,140,520,auto,loaded,,looping,,all_mp,,,,,,,,
+budavar_church_bell,,budavar/church_bell.wav,0.38,0.44,element,0.99,1.01,450,2400,auto,loaded,,nonlooping,,all_mp,,,,,,,,

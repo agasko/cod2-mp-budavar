@@ -139,4 +139,14 @@ Ez a dokumentum rögzíti a `mp_budavar` (`zzz_mp_budavar.iwd`) valós CoD2 1.3 
 - **Tömbösített, önellenőrzött `SmoothMesh` bővítőmodulok (`interiors_v19_sculpted.py`, `exterior_1943_living_city.py`, `danube_funicular_ships_v19.py`):**
   - 4 párhuzamos, diszjunkt fájltulajdonú alügynökkel, szigorú előzetes vertex-keretekkel és beépített `>= 56u` spawn/lépcső/ajtó/ugrókorlát szabadonhagyási önellenőrzéssel első futásra **`100% PASS`** (`444 982 / 524 288` vertex, `0` Z-fight, `14/14` lépcső, `29/29` ugrókorlát, `56 PASS / 0 WARN / 0 FAIL`) integráció érhető el.
 
+## 18. 3D térbeli hangtér (Templomi Gregorián), `soundaliases/*.csv` és áttetsző 3D napfénypászmák (v2.0)
+- **CoD2 1.3 3D térbeli hangok (`soundaliases/mp_budavar.csv` + `sound/budavar/*.wav`):**
+  - A gyári CoD2 1.3 `soundaliases/<map>.csv` **kötelezően pontosan 24 oszlopos** fejlécet vár (`name,sequence,file,vol_min,vol_max,vol_mod,pitch_min,pitch_max,dist_min,dist_max,channel,type,probability,loop,masterslave,loadspec,subtitle,compression,secondaryaliasname,volumefalloffcurve,startdelay,speakermap,reverb,lfe percentage`), tiszta 7-bites ASCII-ban, `loadspec=all_mp`, `type=loaded`, `channel=auto`, `vol_mod=emitter`/`element`, és `0` gyári alias felülírással.
+  - A 3D `playLoopSound(...)` és `playSound(...)` `script_origin` entitásokról **16-bites mono PCM 22050 Hz `.wav`** fájlokkal működik megbízhatóan (varratmentes loop-keresztátúsztatással); az időszakos harangszó szálát `thread budavar_church_bell_loop();` hívással kell indítani úgy, hogy `main()` maradjon `wait`-mentes, a szál `for (;;)` ciklusában pedig minden ágon legyen `wait` (`developer 1 + logfile 2` biztos!).
+- **Áttetsző 3D napfénypászmák (`budavar_godray_beam`, `phong_blend`, DXT5):**
+  - Ha a nulla-alfás (átlátszó) széleken fekete `(0,0,0)` RGB-t hagyunk, a bilineáris/mipmap szűrés sötét keretet húz a napsugár szélére! A `zero_alpha_rgb=(255, 238, 188)` meleg napsugár-szín megtartása minden 0-alfás pixelben + `4px` tiszta `alpha=0` perem + `clamp=True, cull_none=True` teljesen eltünteti az éles poligon-széleket DX7/DX9-ben és WebGL-ben is.
+- **Vertex-keret menedzsment az 524 288-as határ közelében:**
+  - A Sector 0 elavult placeholder blokkjainak (régi Clark Ádám tér domb, régi Bazilika, Gresham, Vigadó) eltávolításával a teljes `v2.0` pálya **491 140 / 524 288 vertexen** (`33 148` szabad tartalékkal), **`5 / 31`** lightmap-oldalon és **`56 PASS / 0 WARN / 0 FAIL`** tudásbázis-audittal zárt.
+
+
 

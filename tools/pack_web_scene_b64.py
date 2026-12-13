@@ -28,6 +28,9 @@ def build_custom_tex_uris() -> dict[str, str]:
         if "vista" in mat_name and os.path.exists(png_p):
             img = Image.open(png_p).convert("RGBA")
             target_sz, q = (512, 256), 84
+        elif mat_name == "budavar_godray_beam" and os.path.exists(png_p):
+            img = Image.open(png_p).convert("RGBA")
+            target_sz, q = (256, 256), 86
         elif "vista" in mat_name:
             img = Image.open(p).convert("RGB")
             target_sz, q = (512, 256), 82
@@ -44,9 +47,12 @@ def build_custom_tex_uris() -> dict[str, str]:
             "budavar_shelter_sign",
             "budavar_ruszwurm_sign",
             "budavar_litfas_poster",
+            "budavar_tower_clock",
+            "budavar_arany_sas_sign",
+            "budavar_posta_sign",
         ):
             img = Image.open(p).convert("RGB")
-            target_sz, q = (256, 256), 82
+            target_sz, q = (256, 256), 84
         elif "poster" in mat_name or "sign" in mat_name:
             img = Image.open(p).convert("RGB")
             target_sz, q = (256, 256), 82
